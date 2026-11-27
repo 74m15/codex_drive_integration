@@ -31,7 +31,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             reply({"id": "file", "parents": ["root-id"]}),
             reply({"id": "file", "name": "updated"}), Response(204, b""),
         )
-        client = GoogleDrive("token", transport=transport)
+        client = GoogleDrive(lambda _: "token", transport=transport)
         self.assertEqual((await client.create_folder("dir"))["id"], "folder")
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "source"
@@ -58,7 +58,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             reply({"files": [{"id": "hit"}]}),
             Response(200, b"", {"location": upload_url}), reply({"id": "large"}),
         )
-        client = GoogleDrive("token", transport=transport)
+        client = GoogleDrive(lambda _: "token", transport=transport)
         matches = [item async for item in client.search("a'b\\c", parent_id="root")]
         self.assertEqual(matches, [{"id": "hit"}])
         self.assertIn(r"'a\'b\\c'", params(transport.calls[0])["q"][0])
@@ -80,7 +80,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             reply({"value": [], "@odata.nextLink": next_page}),
             reply({"value": [{"id": "file"}]}), Response(204, b""),
         )
-        client = OneDrive("token", transport=transport)
+        client = OneDrive(lambda _: "token", transport=transport)
         await client.create_folder("folder")
         stream = BytesIO(b"skip012")
         stream.seek(4)
@@ -105,7 +105,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             reply({}, 202), reply({}, 202), reply({}, 202), reply({"id": "file"}, 201),
             reply({"value": [], "@odata.nextLink": "https://upload.example/unrelated"}),
         )
-        client = OneDrive("token", transport=transport)
+        client = OneDrive(lambda _: "token", transport=transport)
         data = b"x" * (10 * 1024 * 1024 + 1)
         self.assertEqual(await client.create_file("large", data), {"id": "file"})
         offset = 0
@@ -119,9 +119,62 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             _ = [item async for item in client.list_children()]
         self.assertEqual(len(transport.calls), 6)
 
+    async def test_google_overwrite_uses_existing_id_for_both_upload_modes(self):
+        upload_url = "https://www.googleapis.com/upload/drive/v3/files/id?upload_id=session"
+        transport = ScriptedTransport(
+            reply({"id": "id"}), Response(200, b"", {"location": upload_url}),
+            reply({"id": "id"}),
+        )
+        client = GoogleDrive(lambda _: "token", transport=transport)
+        self.assertEqual(await client.write_file("id", BytesIO(b"abc")), {"id": "id"})
+        self.assertEqual(await client.write_file("id", b"x" * (6 * 1024 * 1024)), {"id": "id"})
+        for call, mode in zip(transport.calls[:2], ("media", "resumable")):
+            self.assertEqual(call[0], "PATCH")
+            self.assertEqual(urlsplit(call[1]).path, "/upload/drive/v3/files/id")
+            self.assertEqual(params(call)["uploadType"], [mode])
+        self.assertEqual(transport.calls[0][3], b"abc")
+        self.assertEqual(transport.calls[2][1], upload_url)
+
+    async def test_onedrive_overwrite_uses_existing_id_for_both_upload_modes(self):
+        transport = ScriptedTransport(
+            reply({"id": "id"}),
+            reply({"uploadUrl": "https://upload.example/session"}),
+            *(reply({}, 202) for _ in range(3)),
+            reply({"id": "id"}, 200),
+        )
+        client = OneDrive(lambda _: "token", transport=transport)
+        self.assertEqual(await client.write_file("id", b""), {"id": "id"})
+        self.assertEqual(await client.write_file("id", b"x" * (11 * 1024 * 1024)), {"id": "id"})
+        self.assertEqual(urlsplit(transport.calls[0][1]).path, "/v1.0/me/drive/items/id/content")
+        self.assertEqual(urlsplit(transport.calls[1][1]).path, "/v1.0/me/drive/items/id/createUploadSession")
+        self.assertEqual(json.loads(transport.calls[1][3])["item"]["@microsoft.graph.conflictBehavior"],
+                         "replace")
+
+    async def test_folder_listing_search_and_delete(self):
+        for provider, pages, file_meta, folder_meta in (
+            (GoogleDrive, [{"files": [{"id": "child"}]}, {"files": [{"id": "folder"}]}],
+             {"mimeType": "text/plain"}, {"mimeType": FOLDER_MIME_TYPE}),
+            (OneDrive, [{"value": [{"id": "child"}]},
+                        {"value": [{"id": "file", "file": {}}, {"id": "folder", "folder": {}}]}],
+             {"file": {}}, {"folder": {}}),
+        ):
+            with self.subTest(provider=provider.__name__):
+                transport = ScriptedTransport(
+                    *(reply(page) for page in pages), reply(file_meta), reply(folder_meta),
+                    Response(204, b""),
+                )
+                client = provider(lambda _: "token", transport=transport)
+                self.assertEqual([item["id"] async for item in client.read_folder("parent")], ["child"])
+                self.assertEqual([item["id"] async for item in client.search("x", item_type="folder")],
+                                 ["folder"])
+                with self.assertRaises(ValueError):
+                    await client.delete_folder("file")
+                await client.delete_folder("folder")
+                self.assertEqual([call[0] for call in transport.calls], ["GET"] * 4 + ["DELETE"])
+
     async def test_provider_error_never_creates_download_destination(self):
         transport = ScriptedTransport(reply({"error": {"message": "invalid secret"}}, 401))
-        client = GoogleDrive("secret", transport=transport)
+        client = GoogleDrive(lambda _: "secret", transport=transport, max_retries=0)
         with tempfile.TemporaryDirectory() as tmp:
             destination = Path(tmp) / "output"
             with self.assertRaises(DriveError) as error:
@@ -148,7 +201,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             reply({"name": "Doc.docx"}), reply({"name": "a_b"}),
         )
         messages = []
-        failures = await transfer(GoogleDrive("g", transport=google), OneDrive("o", transport=one),
+        failures = await transfer(GoogleDrive(lambda _: "g", transport=google), OneDrive(lambda _: "o", transport=one),
                                   report=messages.append)
         self.assertEqual(failures, 1)
         self.assertTrue(any("Link" in message for message in messages))

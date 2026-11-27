@@ -84,13 +84,16 @@ async def transfer(google: GoogleDrive, onedrive: OneDrive, *, report=print) -> 
 
 
 async def main():
-    google_token = os.getenv("GOOGLE_DRIVE_ACCESS_TOKEN")
-    onedrive_token = os.getenv("ONEDRIVE_ACCESS_TOKEN")
-    if not google_token or not onedrive_token:
+    token_variables = {"google": "GOOGLE_DRIVE_ACCESS_TOKEN", "microsoft": "ONEDRIVE_ACCESS_TOKEN"}
+
+    def get_token(provider):
+        return os.getenv(token_variables[provider])
+
+    if not all(get_token(provider) for provider in token_variables):
         print("Imposta GOOGLE_DRIVE_ACCESS_TOKEN e ONEDRIVE_ACCESS_TOKEN.", file=sys.stderr)
         return 2
     try:
-        failures = await transfer(GoogleDrive(google_token), OneDrive(onedrive_token))
+        failures = await transfer(GoogleDrive(get_token), OneDrive(get_token))
     except (DriveError, OSError, ValueError) as error:
         print(f"Trasferimento non avviato ({error})", file=sys.stderr)
         return 1

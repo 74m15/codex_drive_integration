@@ -1,10 +1,15 @@
 import asyncio
 import json
 import sys
+from inspect import isawaitable
+from http.client import IncompleteRead, RemoteDisconnected
 from dataclasses import dataclass, field
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+
+from ._progress import notify
 
 
 @dataclass
@@ -30,20 +35,42 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def _urllib_request(method, url, headers, body):
+_READ_SIZE = 256 * 1024
+
+
+def _open_request(method, url, headers, body):
     request = Request(url, data=body, headers=headers, method=method)
     try:
-        with build_opener(_NoRedirect()).open(request, timeout=60) as result:
-            return Response(result.status, result.read(), {k.lower(): v for k, v in result.headers.items()})
+        return build_opener(_NoRedirect()).open(request, timeout=60)
     except HTTPError as error:
-        with error:
-            return Response(error.code, error.read(), {k.lower(): v for k, v in error.headers.items()})
-    except URLError:
-        raise ConnectionError("Richiesta HTTP al servizio drive non riuscita") from None
+        return error
+    except (URLError, RemoteDisconnected):
+        raise ConnectionError("Drive request failed") from None
 
 
-async def default_transport(method, url, headers, body):
+def _content_length(headers):
+    value = headers.get("content-length", "")
+    if headers.get("content-encoding", "identity") == "identity" and value.isdecimal():
+        return int(value)
+    return None
+
+
+async def _read_download(read, headers, progress):
+    data = bytearray()
+    total = _content_length(headers)
+    while chunk := await read():
+        data.extend(chunk)
+        await progress(len(data), total)
+    if total is not None and len(data) != total:
+        raise ConnectionError("Incomplete drive download")
+    if total is None or not data:
+        await progress(len(data), len(data))
+    return bytes(data)
+
+
+async def default_transport(method, url, headers, body, *, download_progress=None):
     if sys.platform == "emscripten":
+        from pyodide.ffi import JsException
         from pyodide.http import AbortError, pyfetch
 
         options = {"method": method, "headers": headers, "redirect": "error", "credentials": "omit"}
@@ -51,23 +78,70 @@ async def default_transport(method, url, headers, body):
             options["body"] = body
         try:
             response = await pyfetch(url, **options)
-            return Response(response.status, await response.bytes(), response.headers)
-        except AbortError:
-            raise ConnectionError("Richiesta HTTP al servizio drive non riuscita") from None
-    return await asyncio.to_thread(_urllib_request, method, url, headers, body)
+            response_headers = response.headers
+            if download_progress is not None and response.ok and response.js_response.body:
+                reader = response.js_response.body.getReader()
+
+                async def read():
+                    chunk = await reader.read()
+                    return b"" if chunk.done else chunk.value.to_py().tobytes()
+
+                try:
+                    data = await _read_download(read, response_headers, download_progress)
+                finally:
+                    reader.releaseLock()
+            else:
+                data = await response.bytes()
+                if download_progress is not None and response.ok:
+                    await download_progress(len(data), len(data))
+            return Response(response.status, data, response_headers)
+        except (AbortError, JsException):
+            raise ConnectionError("Drive request failed") from None
+
+    result = await asyncio.to_thread(_open_request, method, url, headers, body)
+    with result:
+        response_headers = {k.lower(): v for k, v in result.headers.items()}
+        try:
+            if download_progress is not None and 200 <= result.status < 300:
+                async def read():
+                    return await asyncio.to_thread(result.read, _READ_SIZE)
+
+                data = await _read_download(read, response_headers, download_progress)
+            else:
+                data = await asyncio.to_thread(result.read)
+        except IncompleteRead:
+            raise ConnectionError("Incomplete drive response") from None
+        return Response(result.status, data, response_headers)
+
+
+class _CallbackError(Exception):
+    pass
 
 
 class Client:
     base_url: str
 
-    def __init__(self, access_token, *, transport=None):
-        if not access_token:
-            raise ValueError("access_token is required")
-        self.access_token = access_token
+    provider: str
+
+    def __init__(self, token_provider, *, max_retries=4, transport=None):
+        if not callable(token_provider):
+            raise TypeError("token_provider must be callable")
+        if isinstance(max_retries, bool) or not isinstance(max_retries, int) or max_retries < 0:
+            raise ValueError("max_retries must be a non-negative integer")
+        self._token_provider = token_provider
+        self._max_retries = max_retries
         self._transport = default_transport if transport is None else transport
 
-    async def _request(self, method, path, *, params=None, payload=None,
-                       body=None, content_type=None, authenticate=True, headers=None):
+    async def _get_token(self):
+        token = self._token_provider(self.provider)
+        if isawaitable(token):
+            token = await token
+        if not isinstance(token, str) or not token.strip():
+            raise ValueError("token_provider must return a non-empty access token")
+        return token
+
+    async def _request(self, method, path, *, params=None, payload=None, body=None,
+                       content_type=None, authenticate=True, headers=None, download_progress=None):
         url = path if path.startswith("https://") else self.base_url + path
         parts = urlsplit(url)
         if authenticate and (parts.scheme, parts.netloc) != (
@@ -80,25 +154,60 @@ class Client:
         if params:
             url += ("&" if parts.query else "?") + urlencode(params)
         headers = {} if headers is None else dict(headers)
-        if authenticate:
-            headers["Authorization"] = f"Bearer {self.access_token}"
         if payload is not None:
             body = json.dumps(payload).encode("utf-8")
             content_type = "application/json"
         if content_type:
             headers["Content-Type"] = content_type
-        response = await self._transport(method, url, headers, body)
-        if not 200 <= response.status < 300:
-            detail = ""
-            if authenticate:
+        for retry in range(self._max_retries + 1):
+            attempt_headers = headers.copy()
+
+            async def report(completed, total):
                 try:
-                    data = response.json()
-                    error = data.get("error") if isinstance(data, dict) else None
-                    if isinstance(error, dict):
-                        candidate = error.get("message", "")
-                        if isinstance(candidate, str):
-                            detail = candidate.replace(self.access_token, "[redacted]")[:500]
-                except (ValueError, UnicodeError):
-                    pass
-            raise DriveError(response.status, detail)
-        return response
+                    await notify(download_progress, "download", completed, total, attempt=retry + 1)
+                except Exception as error:
+                    raise _CallbackError() from error
+
+            try:
+                if download_progress is not None:
+                    await report(0, None)
+                token = await self._get_token() if authenticate else None
+                if token is not None:
+                    attempt_headers["Authorization"] = f"Bearer {token}"
+                if download_progress is not None and self._transport is default_transport:
+                    response = await self._transport(
+                        method, url, attempt_headers, body, download_progress=report,
+                    )
+                else:
+                    response = await self._transport(method, url, attempt_headers, body)
+                    if download_progress is not None and 200 <= response.status < 300:
+                        await report(len(response.body), len(response.body))
+            except _CallbackError as error:
+                raise error.__cause__ from None
+            except (ConnectionError, TimeoutError):
+                if retry == self._max_retries:
+                    raise
+            else:
+                if 200 <= response.status < 300:
+                    return response
+                status = response.status
+                if retry == self._max_retries or not (
+                    status in (401, 408, 429) or 500 <= status < 600
+                ):
+                    raise self._response_error(response, token)
+            await asyncio.sleep(2 ** min(retry, 3))
+
+    @staticmethod
+    def _response_error(response, token):
+        detail = ""
+        if token is not None:
+            try:
+                data = response.json()
+                error = data.get("error") if isinstance(data, dict) else None
+                if isinstance(error, dict):
+                    candidate = error.get("message", "")
+                    if isinstance(candidate, str):
+                        detail = candidate.replace(token, "[redacted]")[:500]
+            except ValueError:
+                pass
+        return DriveError(response.status, detail)
