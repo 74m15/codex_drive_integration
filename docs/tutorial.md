@@ -1,5 +1,50 @@
 # Tutorial
 
+## Shell interattiva
+
+Dalla radice del progetto avvia `python -m examples.shell`. La shell legge
+da `input()` e crea i mount temporanei `/work` e `/archive`. Parte da
+`/work`. Il prompt mostra la directory virtuale corrente.
+
+```text
+help
+mkdir -p "progetto demo/input"
+write "progetto demo/input/nota.txt" "ciao dal VFS"
+ls -l "progetto demo/input"
+cp -r "progetto demo" /archive
+cd "/archive/progetto demo"
+find . -name "*.txt"
+du .
+stat input/nota.txt
+mv input/nota.txt input/nota-finale.txt
+cat input/nota-finale.txt
+exit
+```
+
+Per usare directory persistenti, puoi ripetere `--mount` all’avvio. Le
+directory host devono esistere.
+
+```sh
+python -m examples.shell --mount /lavoro ./examples --mount /manuale ./docs
+```
+
+| Operazione | Comandi |
+| --- | --- |
+| Navigare ed esaminare file | `pwd`, `cd`, `ls -l`, `stat`, `cat` |
+| Creare e scrivere | `mkdir -p`, `touch`, `write FILE TESTO` |
+| Copiare e spostare | `cp`, `cp -r` per directory, `mv` all’interno dello stesso mount |
+| Eliminare | `rm` per file, `rmdir` per directory vuote |
+| Visitare e misurare | `find [PATH] -name PATTERN`, `du [PATH]` |
+| Trasferire file locali | `put FILE_HOST DEST_VFS`, `get FILE_VFS DEST_HOST` |
+| Gestire mount | `mount`, `mount PATH DIRECTORY --read-only`, `umount PATH` |
+
+`cp`, `get` e `put` richiedono `-f` per sovrascrivere un file esistente.
+`write` sostituisce direttamente il contenuto e `touch` lascia intatti i file
+esistenti. `get` e `put` usano stream per il trasferimento. La shell riconosce
+virgolette, percorsi assoluti o relativi, `.` e `..`. I pattern per `find`
+si passano tra virgolette. La shell esegue un comando VFS per riga.
+Usa `help COMANDO` per la sintassi e `exit` o EOF per uscire.
+
 ## Worker, IndexedDB e directory del PC
 
 Dalla radice del progetto crea la wheel e avvia un server locale.

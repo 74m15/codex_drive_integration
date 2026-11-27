@@ -19,7 +19,7 @@ async def read_config(directory):
     return await fs.read("/pc/config.json")
 ```
 
-- [Introduzione e guida rapida](docs/introduzione.md)
+- [Introduzione alla documentazione](docs/README.md)
 - [Architettura, backend e concorrenza](docs/architettura.md)
 - [Tutorial per browser, relay e MicroPython](docs/tutorial.md)
 - [Contratto RPC e sviluppo di nuovi backend](docs/rpc.md)
