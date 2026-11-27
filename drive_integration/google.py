@@ -1,20 +1,31 @@
 import json
+from collections import deque
 from urllib.parse import quote
 from uuid import uuid4
 
 from ._files import Destination, Source, read_source, write_destination
 from ._http import Client, DriveError
+from ._navigation import Navigation
 from ._progress import ProgressCallback, notify
+from ._search import filter_items, search_checks, search_timestamp
 
 FOLDER_MIME_TYPE = "application/vnd.google-apps.folder"
 FILE_FIELDS = "id,name,mimeType,parents,size,description,properties,appProperties,createdTime,modifiedTime,webViewLink,trashed,shortcutDetails"
+
+
+_NATIVE_FILTERS = {
+    "name": ("name", "="),
+    "mime_type": ("mimeType", "="),
+    "modified_after": ("modifiedTime", ">"),
+    "modified_before": ("modifiedTime", "<"),
+}
 
 
 def _literal(value):
     return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
-class GoogleDrive(Client):
+class GoogleDrive(Navigation, Client):
     """Google Drive v3 client. The user's My Drive root is named 'root'."""
 
     provider = "google"
@@ -169,15 +180,103 @@ class GoogleDrive(Client):
         """Iterate over the folder's direct children."""
         return self.list_children(folder_id, on_progress=on_progress)
 
-    def search(self, text, *, parent_id=None, item_type=None,
+    @staticmethod
+    def _is_folder(item):
+        return item.get("mimeType") == FOLDER_MIME_TYPE
+
+    @staticmethod
+    def _parent_id(item):
+        parents = item.get("parents", [])
+        if len(parents) > 1:
+            raise ValueError("Google Drive item has multiple parents")
+        return parents[0] if parents else None
+
+    async def copy_file(self, item_id, parent_id="root", *, name=None):
+        """Copy a file through Google Drive and return the new metadata."""
+        payload = {"parents": [parent_id]}
+        if name is not None:
+            payload["name"] = name
+        result = await self._request("POST", self._item(item_id) + "/copy",
+                                     params={"fields": FILE_FIELDS}, payload=payload)
+        return result.json()
+
+    async def copy_item(self, item_id, parent_id="root", *, name=None, on_progress=None):
+        """Copy a file natively or recreate a folder tree and copy its files natively."""
+        source = await self.get_metadata(item_id)
+        if not self._is_folder(source):
+            copied = await self.copy_file(source["id"], parent_id, name=name)
+            await notify(on_progress, "copy", 1, 1)
+            return copied
+
+        target = await self.get_metadata(parent_id)
+        if not self._is_folder(target):
+            raise NotADirectoryError(parent_id)
+        current = target
+        seen = set()
+        while current is not None:
+            current_id = current["id"]
+            if current_id == source["id"]:
+                raise ValueError("Cannot copy a folder into itself or its descendants")
+            if current_id in seen:
+                raise ValueError("Parent cycle")
+            seen.add(current_id)
+            ancestor = self._parent_id(current)
+            current = await self.get_metadata(ancestor) if ancestor is not None else None
+
+        copied = await self.create_folder(source["name"] if name is None else name, target["id"])
+        pending = deque([(source["id"], copied["id"])])
+        completed = 1
+        await notify(on_progress, "copy", completed)
+        while pending:
+            source_id, target_id = pending.popleft()
+            async for child in self.list_children(source_id):
+                if self._is_folder(child):
+                    folder = await self.create_folder(child["name"], target_id)
+                    pending.append((child["id"], folder["id"]))
+                else:
+                    await self.copy_file(child["id"], target_id)
+                completed += 1
+                await notify(on_progress, "copy", completed)
+        await notify(on_progress, "copy", completed, completed)
+        return copied
+
+    def search_native(self, query, *, on_progress: ProgressCallback | None = None):
+        """Execute a native Google Drive v3 files.list q expression."""
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError("query must be a non-empty string")
+        return self._list(query, on_progress)
+
+    def search(self, text=None, *, parent_id=None, item_type=None, recursive=None,
+               filters=None, expression=None, predicate=None,
                on_progress: ProgressCallback | None = None):
-        query = f"trashed = false and fullText contains {_literal(text)}"
-        if parent_id is not None:
-            query += f" and {_literal(parent_id)} in parents"
+        checks = search_checks(text, parent_id, item_type, recursive, filters, expression, predicate)
+        if recursive:
+            if item_type is not None:
+                checks.append(lambda item: self._is_folder(item) == (item_type == "folder"))
+            if text is not None:
+                checks.append(lambda item: text.casefold() in item["name"].casefold())
+            return filter_items(self.walk(parent_id or "root"), checks, predicate, on_progress)
+
+        query = "trashed = false"
+        if text is not None:
+            if recursive is False:
+                checks.append(lambda item: text.casefold() in item["name"].casefold())
+            else:
+                query += f" and fullText contains {_literal(text)}"
+        if parent_id is not None or recursive is False:
+            query += f" and {_literal(parent_id or 'root')} in parents"
         if item_type == "folder":
             query += f" and mimeType = '{FOLDER_MIME_TYPE}'"
         elif item_type == "file":
             query += f" and mimeType != '{FOLDER_MIME_TYPE}'"
-        elif item_type is not None:
-            raise ValueError("item_type must be 'file', 'folder', or None")
-        return self._list(query, on_progress)
+        for key, value in (filters or {}).items():
+            if key not in _NATIVE_FILTERS:
+                continue
+            field, operator = _NATIVE_FILTERS[key]
+            if field.endswith("Time"):
+                value = search_timestamp(value).isoformat().replace("+00:00", "Z")
+            if isinstance(value, str):
+                query += f" and {field} {operator} {_literal(value)}"
+        if not checks and predicate is None:
+            return self._list(query, on_progress)
+        return filter_items(self._list(query, None), checks, predicate, on_progress)

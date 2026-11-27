@@ -67,7 +67,7 @@ connesso tramite `/me/drive`.
 | `await delete_file(item_id)` | Eliminazione definitiva in Google Drive, cestino in OneDrive |
 | `await delete_folder(folder_id)` | Elimina la cartella e il suo contenuto secondo le regole del provider |
 | `await move(item_id, parent_id)` | Metadati aggiornati del file o della cartella |
-| `search(text, parent_id=None, item_type=None)` | Iteratore asincrono sui risultati, con paginazione |
+| `search(text=None, parent_id=None, item_type=None, ...)` | Iteratore asincrono sui risultati, con paginazione |
 | `read_folder(folder_id="root")` o `list_children(parent_id="root")` | Iteratore asincrono sui figli diretti, con paginazione |
 | `await get_metadata(item_id)` | Dizionario dei metadati del provider |
 | `await update_metadata(item_id, changes)` | Metadati dopo la modifica parziale |
@@ -155,3 +155,65 @@ di esempio, dopo aver reso disponibile al worker anche il file dell'esempio.
 ```sh
 python -m unittest discover -s tests -v
 ```
+
+## Ricerca avanzata e operazioni per una shell
+
+`search` accetta solo parametri opzionali. Serve almeno un criterio tra
+`text`, `parent_id`, `item_type`, `recursive`, un mapping `filters` non vuoto,
+`expression` e `predicate`. Il callback `on_progress` da solo non basta.
+
+```python
+async for item in drive.search(
+    parent_id=archive_id,
+    recursive=True,
+    item_type="file",
+    filters={"name_suffix": ".pdf", "min_size": 1024},
+    expression={"or": [
+        {"field": "name", "op": "contains", "value": "2025"},
+        {"field": "name", "op": "contains", "value": "2026"},
+    ]},
+):
+    print(item["name"])
+```
+
+- `recursive=True` visita tutti i discendenti della cartella (la radice per
+  default). `False` cerca tra i figli diretti. Con profondità esplicita il testo
+  è una sottostringa del nome senza distinzione tra maiuscole e minuscole.
+  Omettendo `recursive` si mantiene la ricerca testuale nativa del provider.
+- I filtri semplici comprendono `name`, `name_prefix`, `name_suffix`, `mime_type`,
+  `min_size`, `max_size`, `created_after`, `created_before`, `modified_after`
+  e `modified_before`. Le date richiedono un fuso orario. L'espressione può
+  combinare condizioni con `and`, `or`, `not` e leggere campi annidati come
+  `appProperties.category`. Include gli alias portabili `created_at`,
+  `modified_at`, `mime_type` e `size`. Gli operatori sono `eq`, `ne`, `gt`,
+  `gte`, `lt`, `lte`, `contains`, `starts_with`, `ends_with` ed `exists`.
+- `predicate(item)` può essere sincrono o asincrono. Filtri strutturati,
+  espressioni e predicati sono applicati in Python ai metadati restituiti.
+  Nelle ricerche native Google vengono inviati al server anche i filtri per
+  nome esatto, tipo MIME e data di modifica. La valutazione locale
+  può richiedere la lettura di più pagine. Google offre anche
+  `search_native(query)` per inviare direttamente un'espressione Drive `q`.
+  In quel caso anche l'eventuale esclusione del cestino fa parte della query.
+- L'avanzamento delle ricerche con filtri locali conta i risultati selezionati.
+
+| Operazione | API |
+| --- | --- |
+| Risolvere un percorso in metadati | `await resolve_path(path, start_id="root")` |
+| Ricostruire il percorso assoluto da un ID | `await get_path(item_id)` |
+| Creare le directory mancanti di un percorso | `await ensure_folder(path, start_id="root")` |
+| Visitare i discendenti per `find`, `tree` e `du` | `walk(parent_id="root", max_depth=None, on_progress=None)` |
+| Copiare nello stesso drive | `await copy_file(item_id, parent_id, name=...)` o `await copy_item(item_id, parent_id, name=...)` per file e cartelle |
+| Copiare tra Google Drive e OneDrive | `await copy_between(source, item_id, destination, parent_id, name=..., on_progress=...)` |
+
+I percorsi accettano `.` e `..`. Se un nome contiene `/` o `%`, rappresentalo
+come `%2F` o `%25` nel percorso. Se un segmento corrisponde a più elementi di
+Google Drive, la risoluzione solleva `AmbiguousPathError`. `walk` restituisce
+metadati in ordine di visita per livelli, escludendo la cartella di partenza.
+Con `max_depth=1` restituisce solo i figli diretti.
+
+Le copie Google restituiscono i metadati del nuovo elemento. OneDrive avvia
+una copia asincrona e restituisce l'URL da passare a `get_copy_status(url)`.
+Google richiede più richieste per copiare una cartella. La copia tra provider
+trasferisce contenuti e struttura e accetta `export_mime_type` per i file
+nativi Google. Un errore durante la copia di un albero può lasciare elementi
+già copiati nella destinazione. Il callback di copia conta gli elementi copiati.

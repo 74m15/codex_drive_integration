@@ -2,14 +2,16 @@ from urllib.parse import quote
 
 from ._files import Destination, Source, read_source, write_destination
 from ._http import Client, DriveError
+from ._navigation import Navigation
 from ._progress import ProgressCallback, notify
+from ._search import filter_items, search_checks
 
 _DRIVE = "/v1.0/me/drive"
 _CHUNK_SIZE = 10 * 320 * 1024
 _SIMPLE_UPLOAD_LIMIT = 10 * 1024 * 1024
 
 
-class OneDrive(Client):
+class OneDrive(Navigation, Client):
     """Microsoft Graph client for the signed-in user's default OneDrive."""
 
     provider = "microsoft"
@@ -122,10 +124,57 @@ class OneDrive(Client):
         """Iterate over the folder's direct children."""
         return self.list_children(folder_id, on_progress=on_progress)
 
-    def search(self, text, *, parent_id=None, item_type=None,
+    @staticmethod
+    def _is_folder(item):
+        return "folder" in item
+
+    @staticmethod
+    def _parent_id(item):
+        return (item.get("parentReference") or {}).get("id")
+
+    def _same_name(self, actual, expected):
+        return actual.casefold() == expected.casefold()
+
+    async def copy_file(self, item_id, parent_id="root", *, name=None):
+        """Start a native file copy and return its monitor URL."""
+        return await self.copy_item(item_id, parent_id, name=name)
+
+    async def copy_item(self, item_id, parent_id="root", *, name=None):
+        """Start a native file or folder copy and return its monitor URL."""
+        if parent_id == "root":
+            parent_id = (await self.get_metadata("root"))["id"]
+        payload = {"parentReference": {"id": parent_id}}
+        if name is not None:
+            payload["name"] = name
+        result = await self._request("POST", self._item(item_id) + "/copy", payload=payload)
+        location = result.headers.get("location")
+        if not location:
+            raise DriveError(result.status, "OneDrive did not expose the copy monitor URL")
+        return location
+
+    async def get_copy_status(self, monitor_url):
+        """Read the asynchronous copy status from a preauthenticated monitor URL."""
+        result = await self._request("GET", monitor_url, authenticate=False)
+        return result.json()
+
+    def search(self, text=None, *, parent_id=None, item_type=None, recursive=None,
+               filters=None, expression=None, predicate=None,
                on_progress: ProgressCallback | None = None):
-        if item_type not in (None, "file", "folder"):
-            raise ValueError("item_type must be 'file', 'folder', or None")
-        query = quote(text.replace("'", "''"), safe="")
-        return self._list(self._item(parent_id or "root") + f"/search(q='{query}')",
-                          on_progress, item_type)
+        checks = search_checks(text, parent_id, item_type, recursive, filters, expression, predicate)
+        parent = parent_id or "root"
+        if text is not None and recursive is None:
+            query = quote(text.replace("'", "''"), safe="")
+            path = self._item(parent) + f"/search(q='{query}')"
+            if not checks and predicate is None:
+                return self._list(path, on_progress, item_type)
+            return filter_items(self._list(path, None, item_type), checks, predicate, on_progress)
+
+        if item_type is not None:
+            checks.append(lambda item: item_type in item)
+        if text is not None:
+            checks.append(lambda item: text.casefold() in item["name"].casefold())
+        if recursive or (recursive is None and parent_id is None):
+            items = self.walk(parent)
+        else:
+            items = self.list_children(parent)
+        return filter_items(items, checks, predicate, on_progress)
