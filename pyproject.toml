@@ -3,12 +3,18 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "codex-drive-integration"
+name = "pacfs"
 version = "0.1.0"
-description = "Async Google Drive and OneDrive clients for CPython and Pyodide"
+description = "Async virtual filesystem for Python and browser workers"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = []
 
+[project.optional-dependencies]
+websocket = ["websockets>=14,<17"]
+
 [tool.setuptools.packages.find]
-include = ["drive_integration*"]
+include = ["pacfs*", "drive_integration*"]
+
+[tool.setuptools.package-data]
+"pacfs.browser" = ["*.mjs"]

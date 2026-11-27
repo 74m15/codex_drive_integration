@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>pacfs nel browser</title>
+  <script src="./main.mjs" type="module"></script>
+</head>
+<body>
+  <h1>pacfs nel browser</h1>
+  <label>URL wheel <input id="wheel" value="../../dist/pacfs-0.1.0-py3-none-any.whl"></label>
+  <button id="start">Avvia worker</button>
+  <p>
+    <button id="demo" disabled>Prova i mount</button>
+    <button id="folder" disabled>Monta cartella del PC</button>
+  </p>
+  <p>
+    <label>URL relay <input id="relay" value="ws://127.0.0.1:8765"></label>
+    <label>Token owner <input type="password" id="token"></label>
+    <button id="share" disabled>Pubblica export sul relay</button>
+  </p>
+  <p>
+    <label>Percorso <input id="path" value="/"></label>
+    <button id="list" disabled>Elenca</button>
+    <button id="read" disabled>Leggi come testo</button>
+  </p>
+  <p>
+    <label>URL MicroPython WASM <input id="micro-url" value="../../dist/micropython/micropython.mjs"></label>
+    <button id="micro" disabled>Prova il worker MicroPython</button>
+  </p>
+  <pre id="result" role="status" aria-live="polite"></pre>
+</body>
+</html>

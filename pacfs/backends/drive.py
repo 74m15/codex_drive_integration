@@ -1,0 +1,104 @@
+from urllib.parse import unquote
+
+from ..paths import segments
+
+
+def _name(raw):
+    if raw in (".", ".."):
+        return "%2E" * len(raw)
+    return raw.replace("%", "%25").replace("/", "%2F").replace("\\", "%5C")
+
+
+class DriveBackend:
+    """Mount a Google Drive or OneDrive directory identified by ID."""
+
+    def __init__(self, client, root_id="root"):
+        self.client = client
+        self.root_id = root_id
+
+    def _entry(self, item):
+        directory = self.client._is_folder(item)
+        size = item.get("size")
+        return {"name": _name(item["name"]), "kind": "directory" if directory else "file",
+                "size": None if directory or size is None else int(size), "version": None}
+
+    async def _resolve(self, parts):
+        item = await self.client.get_metadata(self.root_id)
+        for component in parts:
+            if not self.client._is_folder(item):
+                raise NotADirectoryError(item["name"])
+            item = await self.client._child(item["id"], unquote(component))
+            if item is None:
+                raise FileNotFoundError(component)
+        return item
+
+    async def _parent(self, path):
+        parts = segments(path)
+        if not parts:
+            raise PermissionError(path)
+        item = await self._resolve(parts[:-1])
+        if not self.client._is_folder(item):
+            raise NotADirectoryError(path)
+        name = unquote(parts[-1])
+        if "\x00" in name:
+            raise ValueError(path)
+        return item["id"], name
+
+    async def stat(self, path):
+        return self._entry(await self._resolve(segments(path)))
+
+    async def list(self, path):
+        item = await self._resolve(segments(path))
+        if not self.client._is_folder(item):
+            raise NotADirectoryError(path)
+        return [self._entry(child) async for child in self.client.list_children(item["id"])]
+
+    async def read(self, path):
+        item = await self._resolve(segments(path))
+        if self.client._is_folder(item):
+            raise IsADirectoryError(path)
+        return await self.client.read_file(item["id"])
+
+    async def write(self, path, data, *, version=None, create_only=False):
+        if version is not None:
+            raise NotImplementedError("Drive conditional writes are unavailable")
+        parent, name = await self._parent(path)
+        item = await self.client._child(parent, name)
+        if item is None:
+            return self._entry(await self.client.create_file(name, data, parent))
+        if create_only:
+            raise FileExistsError(path)
+        if self.client._is_folder(item):
+            raise IsADirectoryError(path)
+        return self._entry(await self.client.write_file(item["id"], data))
+
+    async def mkdir(self, path):
+        parent, name = await self._parent(path)
+        if await self.client._child(parent, name) is not None:
+            raise FileExistsError(path)
+        return self._entry(await self.client.create_folder(name, parent))
+
+    async def remove(self, path):
+        parent, name = await self._parent(path)
+        item = await self.client._child(parent, name)
+        if item is None:
+            raise FileNotFoundError(path)
+        if self.client._is_folder(item):
+            async for _ in self.client.list_children(item["id"]):
+                raise OSError("Directory not empty")
+            await self.client.delete_folder(item["id"])
+        else:
+            await self.client.delete_file(item["id"])
+
+    async def rename(self, source, target):
+        old_parent, old_name = await self._parent(source)
+        parent, name = await self._parent(target)
+        item = await self.client._child(old_parent, old_name)
+        if item is None:
+            raise FileNotFoundError(source)
+        if await self.client._child(parent, name) is not None:
+            raise FileExistsError(target)
+        if parent != old_parent:
+            await self.client.move(item["id"], parent)
+        if name != old_name:
+            await self.client.update_metadata(item["id"], {"name": name})

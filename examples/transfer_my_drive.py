@@ -6,7 +6,7 @@ import re
 import sys
 from io import BytesIO
 
-from drive_integration import DriveError, FOLDER_MIME_TYPE, GoogleDrive, OneDrive
+from pacfs.drive import DriveError, FOLDER_MIME_TYPE, GoogleDrive, OneDrive
 
 _NATIVE_PREFIX = "application/vnd.google-apps."
 _EXPORTS = {

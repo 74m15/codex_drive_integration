@@ -1,0 +1,10 @@
+# Esempi pacfs
+
+| Scenario | Esempio |
+| --- | --- |
+| Usare `open` su uno snapshot locale e pubblicare le modifiche | `python -m examples.workspace` |
+| Montare cartelle Google Drive e OneDrive | `python -m examples.drive_mounts` con i token descritti nella [guida Drive](../docs/drive.md) |
+| Trasferire My Drive nella cartella Google di OneDrive | `python -m examples.transfer_my_drive` |
+| Usare Emscripten, IndexedDB e PC con main thread e due worker | [Esempio browser](browser/index.html), da avviare come indicato nel [tutorial](../docs/tutorial.md) |
+| Esporre una foresta a un altro browser o nodo | `python -m examples.relay`, vedi [tutorial](../docs/tutorial.md) |
+| Collegare MicroPython a un adapter RPC | [Client MicroPython](micropython_client.py), vedi [tutorial](../docs/tutorial.md) |

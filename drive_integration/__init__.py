@@ -1,12 +1,9 @@
-"""Pure-Python async clients for Google Drive and Microsoft OneDrive."""
+"""Compatibility imports for projects using the former package name."""
+from importlib import import_module
+from sys import modules
 
-from ._http import DriveError, Response
-from ._navigation import AmbiguousPathError, copy_between
-from ._progress import Progress, ProgressCallback
-from .google import FOLDER_MIME_TYPE, GoogleDrive
-from .onedrive import OneDrive
+from pacfs.drive import *
+from pacfs.drive import __all__
 
-__all__ = [
-    "AmbiguousPathError", "DriveError", "FOLDER_MIME_TYPE", "GoogleDrive", "OneDrive",
-    "Progress", "ProgressCallback", "Response", "copy_between",
-]
+for _name in ("google", "onedrive", "_files", "_http", "_navigation", "_progress", "_search"):
+    modules[f"{__name__}.{_name}"] = import_module(f"pacfs.drive.{_name}")
