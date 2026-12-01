@@ -24,7 +24,6 @@ impostazione predefinita.
 Dalla radice del repository:
 
 ```sh
-python -m pip wheel --no-deps . -w dist
 python -m examples.desktop.prepare
 python -m http.server 8766 --bind 127.0.0.1
 ```
@@ -40,8 +39,10 @@ Scarica inoltre WinBox, Tailwind e Lucide in `dist/desktop/vendor/`,
 verificando i checksum dichiarati nello script. Puoi riusare un checkout
 locale pulito alla stessa revisione con
 `python -m examples.desktop.prepare --terminal-checkout /percorso/PyTerm`.
-Tieni le personalizzazioni in `examples/desktop/`, perché la preparazione
-può riscrivere i file generati.
+Lo stesso comando costruisce e verifica la wheel di `pacfs` in `dist/`.
+Il desktop ne legge il nome da `dist/desktop/build.json`. Tieni le
+personalizzazioni in `examples/desktop/`, perché la preparazione può
+riscrivere i file generati.
 
 | Query della pagina desktop | Uso |
 | --- | --- |
@@ -183,6 +184,8 @@ porta di amministrazione resta nella pagina padre. [Estendere il desktop](estens
 | Sintomo | Verifica |
 | --- | --- |
 | Il desktop chiede di preparare gli asset | Esegui `python -m examples.desktop.prepare` prima di caricare la pagina. |
+| La risposta della wheel è HTML o il download risponde 404 | Controlla il percorso indicato nel messaggio. Servi `dist/` come file statici dalla radice del repository e, se presente, verifica il parametro `?wheel=`. Un server con fallback verso `index.html` deve escludere i percorsi degli asset. |
+| La wheel è corrotta | Riesegui `python -m examples.desktop.prepare` e ricarica la pagina. Per una wheel personalizzata ricostruisci e sostituisci il file servito. |
 | L'indicatore rimane su avvio o il terminale segnala un errore di inizializzazione | Controlla che il server parta dalla radice del repository e che wheel, runtime e worker siano raggiungibili. |
 | Il terminale segnala che l'I/O proiettato richiede JSPI | Usa un browser compatibile o il profilo isolato con un worker che possa usare memoria condivisa. |
 | Un URL di sfondo non si carica | Verifica che restituisca un'immagine HTTP(S) raggiungibile dal browser. Se usi il profilo isolato, verifica anche le policy della risorsa. |

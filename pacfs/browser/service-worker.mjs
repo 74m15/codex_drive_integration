@@ -1,5 +1,6 @@
 import {DirectoryHandleBackend, IndexedDBBackend} from "./backends.mjs";
 import {Peer, serveBackend} from "./rpc.mjs";
+import {installWheel} from "./wheel.mjs";
 
 function sharedReply(request, response) {
   const state = new Int32Array(request.state);
@@ -21,11 +22,8 @@ self.onmessage = async ({data}) => {
   try {
     const {loadPyodide} = await import(data.pyodideURL);
     const pyodide = await loadPyodide();
-    await pyodide.loadPackage("micropip");
-    pyodide.globals.set("wheel_url", data.wheelURL);
+    await installWheel(pyodide, data.wheelURL);
     await pyodide.runPythonAsync(`
-import micropip
-await micropip.install(wheel_url)
 from pacfs.service.browser import BrowserHost
 host = BrowserHost()
 `);

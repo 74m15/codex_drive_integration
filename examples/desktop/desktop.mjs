@@ -3,7 +3,24 @@ import {Peer} from "../../pacfs/browser/rpc.mjs";
 import {desktopAuth} from "./auth.mjs";
 
 const params = new URLSearchParams(location.search);
-const wheelURL = new URL(params.get("wheel") ?? "../../dist/pacfs-0.1.0-py3-none-any.whl", location.href).href;
+let wheelURL;
+
+async function resolveWheelURL() {
+  const requested = params.get("wheel");
+  if (requested) return new URL(requested, location.href).href;
+  const manifestURL = new URL("../../dist/desktop/build.json", location.href);
+  try {
+    const response = await fetch(manifestURL, {cache: "no-cache"});
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const build = await response.json();
+    if (typeof build.wheel !== "string" || !build.wheel.endsWith(".whl")) {
+      throw new Error("Missing wheel path");
+    }
+    return new URL(build.wheel, manifestURL).href;
+  } catch (error) {
+    throw new Error("Build desktop assente o non valido. Esegui python -m examples.desktop.prepare.", {cause: error});
+  }
+}
 const pyodideURL = new URL(params.get("pyodide") ?? defaultPyodideURL, location.href).href;
 const terminalURL = new URL("../../dist/desktop/pyterm/", location.href);
 const auth = desktopAuth({terminalURL, pyodideURL});
@@ -99,7 +116,8 @@ function showState(value, message = "") {
   state = value;
   detail = message;
   indicator.dataset.state = value;
-  indicator.textContent = labels[value];
+  const summary = message.split("\n", 1)[0];
+  indicator.textContent = value === "error" && summary ? labels[value] + " · " + summary : labels[value];
   indicator.title = message;
   const status = settingsWindow?.panel.querySelector("#vfs-status");
   if (status) status.textContent = message ? labels[value] + " · " + message : labels[value];
@@ -155,6 +173,7 @@ async function startService() {
   if (startup) return startup;
   showState("starting");
   startup = (async () => {
+    wheelURL = await resolveWheelURL();
     const client = await VFSAdminClient.start({wheelURL, pyodideURL});
     const failed = [];
     for (const item of preferences.mounts) {

@@ -1,12 +1,15 @@
-"""Prepare the pinned PyTerm application and browser assets in dist/desktop."""
+"""Build the pacfs wheel and prepare the pinned PyTerm desktop assets."""
 import argparse
 from hashlib import sha256
+import json
 from pathlib import Path
 import re
 import shutil
 import subprocess
-from tempfile import TemporaryDirectory
+import sys
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from urllib.request import urlopen
+from zipfile import ZipFile
 
 
 HERE = Path(__file__).resolve().parent
@@ -72,19 +75,14 @@ def adapt_terminal(directory):
     worker = directory / "py-worker.js"
     text = replace_once(worker.read_text(),
                         "import { loadPyodide } from 'https://cdn.jsdelivr.net/pyodide/v314.0.7/full/pyodide.mjs';",
-                        'import {mountProjection} from "../../../pacfs/browser/projection.mjs";')
+                        'import {mountProjection} from "../../../pacfs/browser/projection.mjs";\n'
+                        'import {installWheel} from "../../../pacfs/browser/wheel.mjs";')
     text = replace_once(text, "    py = await loadPyodide({", """    const {loadPyodide} = await import(
       m.pacfs?.pyodideURL ?? 'https://cdn.jsdelivr.net/pyodide/v314.0.7/full/pyodide.mjs');
     py = await loadPyodide({""")
     text = replace_once(text, "    const ns = py.toPy({});", """    if (m.pacfs) {
       self.postMessage({type:'status', text:'Connecting /virtual…'});
-      await py.loadPackage('micropip');
-      py.globals.set('_pacfs_desktop_wheel', m.pacfs.wheelURL);
-      try {
-        await py.runPythonAsync('import micropip\\nawait micropip.install(_pacfs_desktop_wheel)');
-      } finally {
-        py.globals.delete('_pacfs_desktop_wheel');
-      }
+      await installWheel(py, m.pacfs.wheelURL);
       await mountProjection(py, m.pacfs.port, '/virtual');
     }
     const ns = py.toPy({});""")
@@ -95,6 +93,30 @@ def adapt_terminal(directory):
 
 def git(directory, *args):
     return subprocess.check_output(["git", "-C", str(directory), *args], text=True).strip()
+
+
+def build_wheel(staging):
+    subprocess.run(
+        [sys.executable, "-m", "pip", "wheel", "--no-deps", ".", "-w", str(staging)],
+        cwd=PROJECT, check=True,
+    )
+    wheel, = staging.glob("pacfs-*.whl")
+    with ZipFile(wheel) as archive:
+        if archive.testzip() is not None or "pacfs/service/browser.py" not in archive.namelist():
+            raise ValueError(f"{wheel.name} is not a valid pacfs desktop wheel")
+    return wheel
+
+
+def publish_file(path, data):
+    # The HTTP server may be running while prepare updates previously generated assets.
+    with NamedTemporaryFile(dir=path.parent, delete=False) as file:
+        temporary = Path(file.name)
+        try:
+            file.write(data)
+            file.close()
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def prepare(output, checkout=None):
@@ -127,8 +149,12 @@ def prepare(output, checkout=None):
                 raise ValueError(f"Checksum mismatch for {filename}")
             (vendor / filename).write_bytes(data)
 
+        wheel = build_wheel(staging)
         shutil.copytree(target, output / "pyterm", dirs_exist_ok=True)
         shutil.copytree(vendor, output / "vendor", dirs_exist_ok=True)
+        publish_file(output.parent / wheel.name, wheel.read_bytes())
+        publish_file(output / "build.json", (json.dumps({"wheel": "../" + wheel.name}) + "\n").encode())
+        return wheel.name
 
 
 def main():
@@ -136,8 +162,9 @@ def main():
     parser.add_argument("--terminal-checkout", type=Path, help="Reuse a clean checkout of the pinned revision")
     args = parser.parse_args()
     output = PROJECT / "dist" / "desktop"
-    prepare(output, args.terminal_checkout)
+    wheel = prepare(output, args.terminal_checkout)
     print(f"PyTerm {TERMINAL_REF[:7]} ready in {output.relative_to(PROJECT)}")
+    print(f"pacfs wheel ready in dist/{wheel}")
 
 
 if __name__ == "__main__":
