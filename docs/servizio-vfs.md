@@ -290,3 +290,6 @@ backend-remove dati
 export. Usa `help COMANDO` per la sintassi, `exit` per chiudere solo la shell
 e `shutdown` per arrestare anche il servizio. Il pulsante per la cartella
 del PC richiede il selettore del browser e la monta in sola lettura.
+
+Per un esempio con un terminale in iframe e una finestra di impostazioni
+vedi il [desktop WinBox con PyTerm](../examples/desktop/README.md).

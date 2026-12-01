@@ -1,0 +1,144 @@
+"""Prepare the pinned PyTerm application and browser assets in dist/desktop."""
+import argparse
+from hashlib import sha256
+from pathlib import Path
+import re
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
+from urllib.request import urlopen
+
+
+HERE = Path(__file__).resolve().parent
+PROJECT = HERE.parent.parent
+TERMINAL_URL = "https://github.com/74m15/pyscript-python-terminal.git"
+TERMINAL_REF = "f6f6949e7665f4198a5aa9d9e8107b506afbd11e"
+CDN = "https://cdn.jsdelivr.net/npm/"
+ASSETS = (
+    ("winbox.js", "winbox@0.2.82/dist/winbox.bundle.min.js",
+     "8cd0a133fc5108b392e20faca94b6a093de78c16524f25200da1d8b43b86c06a"),
+    ("tailwind.js", "@tailwindcss/browser@4.1.13",
+     "9cad698b24b432ff797742dda999b82a111f87fe520afae40be92381d3d14890"),
+    ("lucide.mjs", "lucide@0.468.0/+esm",
+     "adf43132a5c73c50472a79e6da8e7a50da8cb6f28ca52b4ca20be512bdb86f3b"),
+)
+
+
+def replace_once(text, old, new):
+    if text.count(old) != 1:
+        raise ValueError(f"Unexpected PyTerm source around {old[:80]!r}")
+    return text.replace(old, new)
+
+
+def adapt_terminal(directory):
+    index = directory / "index.html"
+    html = index.read_text()
+    html = re.sub(r"<script>\s*window\.onerror=.*?</script>\s*", "", html, count=1, flags=re.S)
+    for line in (
+        '<script src="https://builder.puter.com/runtime.js" defer></script>',
+        '<script src="https://js.puter.com/v2/"></script>',
+        '<link rel="modulepreload" href="https://cdn.jsdelivr.net/pyodide/v314.0.7/full/pyodide.mjs" crossorigin />',
+        '<link rel="preconnect" href="https://fonts.googleapis.com" />',
+        '<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />',
+    ):
+        html = replace_once(html, line, "")
+    html = replace_once(html, 'src="https://cdn.tailwindcss.com"', 'src="../vendor/tailwind.js"')
+    index.write_text(html)
+
+    app = directory / "app.js"
+    app.write_text('import {desktopSSO} from "./pacfs-bridge.mjs";\n' + replace_once(
+        replace_once(app.read_text(), "https://cdn.jsdelivr.net/npm/lucide@latest/+esm", "../vendor/lucide.mjs"),
+        "Object.assign(rpcHandlers, sso.handlers);",
+        "Object.assign(rpcHandlers, desktopSSO(sso.handlers));",
+    ))
+
+    engine = directory / "engine.js"
+    text = 'import {connectDesktop, disconnectDesktop} from "./pacfs-bridge.mjs";\n' + engine.read_text()
+    original = "    w.postMessage({ type: 'init', interrupt: this.interrupt, stdin: this.stdin, drawn: drawnBuf, cols: this.size[0], rows: this.size[1] });"
+    text = replace_once(text, original, """    const init = { type: 'init', interrupt: this.interrupt, stdin: this.stdin,
+      drawn: drawnBuf, cols: this.size[0], rows: this.size[1] };
+    connectDesktop().then(details => {
+      if (this.worker !== w) {
+        details?.port.close();
+        return;
+      }
+      w.postMessage({...init, pacfs: details}, details ? [details.port] : []);
+    }).catch(error => {
+      if (this.worker === w) this.h.onFatal?.(error.message);
+    });""")
+    text = replace_once(text, "  stop() {", "  stop() {\n    if (this.worker) disconnectDesktop();")
+    engine.write_text(text)
+
+    worker = directory / "py-worker.js"
+    text = replace_once(worker.read_text(),
+                        "import { loadPyodide } from 'https://cdn.jsdelivr.net/pyodide/v314.0.7/full/pyodide.mjs';",
+                        'import {mountProjection} from "../../../pacfs/browser/projection.mjs";')
+    text = replace_once(text, "    py = await loadPyodide({", """    const {loadPyodide} = await import(
+      m.pacfs?.pyodideURL ?? 'https://cdn.jsdelivr.net/pyodide/v314.0.7/full/pyodide.mjs');
+    py = await loadPyodide({""")
+    text = replace_once(text, "    const ns = py.toPy({});", """    if (m.pacfs) {
+      self.postMessage({type:'status', text:'Connecting /virtual…'});
+      await py.loadPackage('micropip');
+      py.globals.set('_pacfs_desktop_wheel', m.pacfs.wheelURL);
+      try {
+        await py.runPythonAsync('import micropip\\nawait micropip.install(_pacfs_desktop_wheel)');
+      } finally {
+        py.globals.delete('_pacfs_desktop_wheel');
+      }
+      await mountProjection(py, m.pacfs.port, '/virtual');
+    }
+    const ns = py.toPy({});""")
+    worker.write_text(text)
+    shutil.copyfile(HERE / "terminal-bridge.mjs", directory / "pacfs-bridge.mjs")
+    shutil.copyfile(HERE / "sso.json", directory / "sso.json")
+
+
+def git(directory, *args):
+    return subprocess.check_output(["git", "-C", str(directory), *args], text=True).strip()
+
+
+def prepare(output, checkout=None):
+    with TemporaryDirectory(prefix="pacfs-desktop-") as temp:
+        staging = Path(temp)
+        if checkout is None:
+            checkout = staging / "upstream"
+            checkout.mkdir()
+            git(checkout, "init", "--quiet")
+            git(checkout, "fetch", "--quiet", "--depth=1", TERMINAL_URL, TERMINAL_REF)
+            git(checkout, "checkout", "--quiet", "--detach", "FETCH_HEAD")
+        if git(checkout, "rev-parse", "HEAD") != TERMINAL_REF:
+            raise ValueError("Provide the PyTerm checkout at commit " + TERMINAL_REF)
+        if git(checkout, "status", "--porcelain"):
+            raise ValueError("Use a clean checkout of the pinned PyTerm revision")
+        target = staging / "pyterm"
+        # Copy the files tracked at the pinned revision without copying checkout metadata.
+        for name in git(checkout, "ls-files").splitlines():
+            item = target / name
+            item.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(checkout / name, item)
+        adapt_terminal(target)
+
+        vendor = staging / "vendor"
+        vendor.mkdir()
+        for filename, path, digest in ASSETS:
+            with urlopen(CDN + path, timeout=30) as response:
+                data = response.read()
+            if sha256(data).hexdigest() != digest:
+                raise ValueError(f"Checksum mismatch for {filename}")
+            (vendor / filename).write_bytes(data)
+
+        shutil.copytree(target, output / "pyterm", dirs_exist_ok=True)
+        shutil.copytree(vendor, output / "vendor", dirs_exist_ok=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--terminal-checkout", type=Path, help="Reuse a clean checkout of the pinned revision")
+    args = parser.parse_args()
+    output = PROJECT / "dist" / "desktop"
+    prepare(output, args.terminal_checkout)
+    print(f"PyTerm {TERMINAL_REF[:7]} ready in {output.relative_to(PROJECT)}")
+
+
+if __name__ == "__main__":
+    main()

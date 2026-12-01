@@ -1,0 +1,506 @@
+import {defaultPyodideURL, VFSAdminClient} from "../../pacfs/browser/service.mjs";
+import {Peer} from "../../pacfs/browser/rpc.mjs";
+import {desktopAuth} from "./auth.mjs";
+
+const params = new URLSearchParams(location.search);
+const wheelURL = new URL(params.get("wheel") ?? "../../dist/pacfs-0.1.0-py3-none-any.whl", location.href).href;
+const pyodideURL = new URL(params.get("pyodide") ?? defaultPyodideURL, location.href).href;
+const terminalURL = new URL("../../dist/desktop/pyterm/", location.href);
+const auth = desktopAuth({terminalURL, pyodideURL});
+const storageKey = "pacfs.desktop.preferences";
+const wallpapers = {tramonto: "./wallpapers/tramonto.webp", alba: "./wallpapers/alba.webp"};
+const fits = {original: "auto", contain: "contain", cover: "cover", repeat: "auto"};
+const palette = [
+  ["Notte", "#162133"], ["Inchiostro", "#101827"], ["Grafite", "#272e3a"], ["Ardesia", "#46566a"],
+  ["Blu oceano", "#16445a"], ["Verde laguna", "#1c5757"], ["Verde bosco", "#284a3f"], ["Salvia", "#53675e"],
+  ["Indaco", "#364671"], ["Viola", "#543f68"], ["Prugna", "#653c57"], ["Rosso mattone", "#724539"],
+  ["Sabbia", "#786551"], ["Terra", "#694d42"], ["Nube", "#77808c"], ["Avorio", "#b8ab96"],
+];
+const types = {
+  local: "Memoria del worker", indexeddb: "IndexedDB pubblico", private: "IndexedDB privato",
+  directory: "Cartella del PC", google: "Google Drive", microsoft: "OneDrive",
+};
+const defaultMounts = [
+  {type: "local", path: "/work", source: "", readOnly: false},
+  {type: "indexeddb", path: "/documenti", source: "desktop-documenti", readOnly: false},
+];
+
+function restore() {
+  const defaults = {wallpaper: "tramonto", url: "", fit: "cover", color: palette[0][1],
+    mounts: defaultMounts, exportRoot: "/", exportReadOnly: false};
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    return saved ? {...defaults, ...saved} : defaults;
+  } catch {
+    return defaults;
+  }
+}
+const preferences = restore();
+function persist() {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify({
+      ...preferences, mounts: preferences.mounts.filter(mount => mount.type !== "directory"),
+    }));
+  } catch { /* The current desktop remains usable without localStorage. */ }
+}
+
+const desktop = document.querySelector("#desktop");
+const indicator = document.querySelector("#service-status");
+let admin, startup, settingsWindow, activeTerminal;
+let state = "starting";
+let detail = "";
+let busy = false;
+let tabIdPromise;
+const directoryHandles = new Map();
+
+function tabId() {
+  tabIdPromise ??= (async () => {
+    const key = "pacfs.desktop.tab";
+    let id = sessionStorage.getItem(key) ?? crypto.randomUUID();
+    if (navigator.locks) {
+      const claim = candidate => new Promise((resolve, reject) => {
+        navigator.locks.request("pacfs-desktop-private:" + candidate, {ifAvailable: true}, lock => {
+          resolve(Boolean(lock));
+          if (lock) return new Promise(() => {});
+        }).catch(reject);
+      });
+      if (!await claim(id)) {
+        id = crypto.randomUUID();
+        await claim(id);
+      }
+    }
+    sessionStorage.setItem(key, id);
+    return id;
+  })();
+  return tabIdPromise;
+}
+
+function applyWallpaper() {
+  const source = preferences.wallpaper === "custom" ? preferences.url : wallpapers[preferences.wallpaper];
+  desktop.style.backgroundImage = source ? "url(" + JSON.stringify(new URL(source, location.href).href) + ")" : "none";
+  desktop.style.backgroundColor = preferences.color;
+  desktop.style.backgroundSize = fits[preferences.fit] ?? "cover";
+  desktop.style.backgroundRepeat = preferences.fit === "repeat" ? "repeat" : "no-repeat";
+}
+
+function absolute(path) {
+  path = path.trim().replace(/\/+$/, "") || (path.trim().startsWith("/") ? "/" : "");
+  if (!path.startsWith("/") || path.includes("\\") || path.includes("\0") ||
+      path.split("/").slice(1).some(part => part === "." || part === "..") || path.includes("//")) {
+    throw new Error("Indica un percorso VFS assoluto, ad esempio /archivio.");
+  }
+  return path;
+}
+
+const backendName = path => "desktop:" + path;
+const labels = {starting: "Avvio VFS…", ready: "VFS pronto", stopped: "VFS arrestato", error: "VFS non disponibile"};
+
+function showState(value, message = "") {
+  state = value;
+  detail = message;
+  indicator.dataset.state = value;
+  indicator.textContent = labels[value];
+  indicator.title = message;
+  const status = settingsWindow?.panel.querySelector("#vfs-status");
+  if (status) status.textContent = message ? labels[value] + " · " + message : labels[value];
+  updateControls();
+}
+
+function updateControls() {
+  const panel = settingsWindow?.panel;
+  if (!panel) return;
+  panel.querySelector("#vfs-start").disabled = busy || state === "starting" || state === "ready";
+  panel.querySelector("#vfs-stop").disabled = busy || state !== "ready";
+  for (const button of panel.querySelectorAll("#vfs-mount-form button, #vfs-mounts button")) {
+    button.disabled = busy || state !== "ready";
+  }
+}
+
+function driveScope({type, readOnly}) {
+  if (type === "google") {
+    return "https://www.googleapis.com/auth/drive" + (readOnly ? ".readonly" : "");
+  }
+  return readOnly ? "Files.Read" : "Files.ReadWrite";
+}
+
+async function register(client, config) {
+  const {path, type, source, readOnly} = config;
+  const name = backendName(path);
+  if (type === "local") {
+    await client.request("register_local", {
+      name, directory: "/tmp/pacfs-desktop/" + encodeURIComponent(path), create: true,
+    });
+  } else if (type === "indexeddb" || type === "private") {
+    await client.request("register_indexeddb", {name,
+      database: source || path, scope: type === "private" ? "private" : "public",
+      ...(type === "private" ? {tab_id: await tabId()} : {})});
+  } else if (type === "directory") {
+    const handle = directoryHandles.get(path);
+    if (!handle) throw new Error("Seleziona di nuovo la cartella del PC.");
+    await client.registerDirectory(name, handle);
+  } else if (type === "google" || type === "microsoft") {
+    await client.registerDrive(name, type, provider => auth.token(provider, driveScope(config)),
+      {rootId: source || "root"});
+  } else throw new Error("Backend sconosciuto");
+  try {
+    await client.request("mount", {name, path, read_only: readOnly});
+  } catch (error) {
+    await client.request("unregister_backend", {name}).catch(() => {});
+    throw error;
+  }
+}
+
+async function startService() {
+  if (admin && !admin.closed && state === "ready") return admin;
+  if (startup) return startup;
+  showState("starting");
+  startup = (async () => {
+    const client = await VFSAdminClient.start({wheelURL, pyodideURL});
+    const failed = [];
+    for (const item of preferences.mounts) {
+      try { await register(client, item); }
+      catch (error) { failed.push(item.path + " (" + error.message + ")"); }
+    }
+    admin = client;
+    showState("ready", failed.join(", "));
+    await renderMounts();
+    return client;
+  })().catch(error => {
+    admin?.close();
+    admin = null;
+    showState("error", error.message);
+    throw error;
+  }).finally(() => { startup = null; });
+  return startup;
+}
+
+async function release(session) {
+  if (!session) return;
+  session.auth?.close();
+  await session.client.request("revoke", {name: session.exportName}).catch(() => {});
+  await session.client.disconnect(session.connection.id).catch(() => {});
+}
+
+async function stopService() {
+  const client = admin;
+  if (!client) return;
+  activeTerminal?.box.close();
+  await client.stop();
+  admin = null;
+  showState("stopped");
+  await renderMounts();
+}
+
+async function renderMounts() {
+  const list = settingsWindow?.panel.querySelector("#vfs-mounts");
+  if (!list) return;
+  const mounts = admin && state === "ready" ? (await admin.request("status")).mounts : {};
+  const rows = preferences.mounts.map(config => {
+    const row = document.createElement("li");
+    const label = document.createElement("span");
+    const remove = document.createElement("button");
+    const mounted = Object.hasOwn(mounts, config.path);
+    label.textContent = config.path + " · " + types[config.type] +
+      (config.readOnly ? " · sola lettura" : "") + (mounted ? "" : " · inattivo");
+    remove.textContent = mounted ? "Smonta" : "Rimuovi";
+    remove.setAttribute("aria-label", remove.textContent + " " + config.path);
+    remove.onclick = () => performVFS(async () => {
+      if (mounted) {
+        await admin.request("unmount", {path: config.path});
+        await admin.request("unregister_backend", {name: backendName(config.path)});
+      }
+      preferences.mounts = preferences.mounts.filter(item => item.path !== config.path);
+      directoryHandles.delete(config.path);
+      persist();
+      await renderMounts();
+    });
+    row.append(label, remove);
+    return row;
+  });
+  if (!rows.length) {
+    const row = document.createElement("li");
+    row.textContent = "Nessun mount configurato.";
+    rows.push(row);
+  }
+  list.replaceChildren(...rows);
+  updateControls();
+}
+
+function feedback(node, message = "", error = false) {
+  node.textContent = message;
+  node.dataset.error = String(error);
+}
+
+async function performVFS(action) {
+  const message = settingsWindow?.panel.querySelector("#vfs-feedback");
+  if (busy) return;
+  busy = true;
+  updateControls();
+  if (message) feedback(message);
+  try { await action(); }
+  catch (error) { if (message) feedback(message, error.message, true); }
+  finally { busy = false; updateControls(); }
+}
+
+function windowOptions(title, node, width, height) {
+  return {title, mount: node, x: "center", y: "center",
+    width: Math.min(width, innerWidth - 16), height: Math.min(height, innerHeight - 60),
+    top: 8, right: 8, bottom: 45, left: 8, class: ["pacfs-window", "no-full"]};
+}
+
+function configureTabs(panel) {
+  const tabs = [...panel.querySelectorAll("[role=tab]")];
+  const choose = next => {
+    for (const tab of tabs) {
+      tab.setAttribute("aria-selected", String(tab === next));
+      tab.tabIndex = tab === next ? 0 : -1;
+      panel.querySelector("#" + tab.getAttribute("aria-controls")).hidden = tab !== next;
+    }
+  };
+  tabs.forEach((tab, index) => {
+    tab.onclick = () => choose(tab);
+    tab.onkeydown = event => {
+      const position = {ArrowLeft: (index + tabs.length - 1) % tabs.length,
+        ArrowRight: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1}[event.key];
+      if (position === undefined) return;
+      event.preventDefault();
+      choose(tabs[position]);
+      tabs[position].focus();
+    };
+  });
+}
+
+function configureWallpaper(panel) {
+  const message = panel.querySelector("#wallpaper-feedback");
+  const url = panel.querySelector("#wallpaper-url");
+  const fit = panel.querySelector("#wallpaper-fit");
+  const options = [...panel.querySelectorAll("[data-wallpaper]")];
+  let wallpaperRequest = 0;
+  const selectImage = () => options.forEach(button =>
+    button.setAttribute("aria-pressed", String(button.dataset.wallpaper === preferences.wallpaper)));
+  url.value = preferences.url;
+  fit.value = preferences.fit;
+  selectImage();
+  for (const button of options) {
+    button.onclick = () => {
+      wallpaperRequest++;
+      preferences.wallpaper = button.dataset.wallpaper;
+      applyWallpaper();
+      selectImage();
+      persist();
+      feedback(message);
+    };
+  }
+  fit.onchange = () => {
+    preferences.fit = fit.value;
+    applyWallpaper();
+    persist();
+  };
+  for (const [label, value] of palette) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.setAttribute("aria-pressed", String(preferences.color === value));
+    button.style.backgroundColor = value;
+    button.onclick = () => {
+      for (const other of button.parentElement.children) other.setAttribute("aria-pressed", "false");
+      button.setAttribute("aria-pressed", "true");
+      preferences.color = value;
+      applyWallpaper();
+      persist();
+    };
+    panel.querySelector("#palette").append(button);
+  }
+  panel.querySelector("#wallpaper-url-form").onsubmit = async event => {
+    event.preventDefault();
+    const submit = event.currentTarget.querySelector("button");
+    const request = ++wallpaperRequest;
+    submit.disabled = true;
+    feedback(message, "Caricamento immagine…");
+    try {
+      const source = new URL(url.value);
+      if (!["http:", "https:"].includes(source.protocol)) throw new Error("Usa un URL HTTP o HTTPS.");
+      const image = new Image();
+      image.referrerPolicy = "no-referrer";
+      image.src = source.href;
+      await image.decode();
+      if (request !== wallpaperRequest) return;
+      preferences.url = source.href;
+      preferences.wallpaper = "custom";
+      applyWallpaper();
+      selectImage();
+      persist();
+      feedback(message, "Immagine applicata.");
+    } catch (error) {
+      if (request === wallpaperRequest) feedback(message, "Impossibile caricare l’immagine. " + error.message, true);
+    }
+    finally { submit.disabled = false; }
+  };
+}
+
+function configureVFS(panel) {
+  const type = panel.querySelector("#vfs-type");
+  const path = panel.querySelector("#vfs-path");
+  const source = panel.querySelector("#vfs-source");
+  const root = panel.querySelector("#export-root");
+  const readonly = panel.querySelector("#export-readonly");
+  const feedbackNode = panel.querySelector("#vfs-feedback");
+  root.value = preferences.exportRoot;
+  readonly.checked = preferences.exportReadOnly;
+  type.onchange = () => {
+    const cloud = type.value === "google" || type.value === "microsoft";
+    panel.querySelector("#vfs-source-row").hidden = !cloud && !["indexeddb", "private"].includes(type.value);
+    panel.querySelector("#vfs-source-label").textContent = cloud ? "ID cartella (opzionale)" : "Nome database (opzionale)";
+    source.value = "";
+  };
+  panel.querySelector("#vfs-start").onclick = () => performVFS(startService);
+  panel.querySelector("#vfs-stop").onclick = () => performVFS(stopService);
+  panel.querySelector("#vfs-mount-form").onsubmit = event => {
+    event.preventDefault();
+    void performVFS(async () => {
+      const config = {type: type.value, path: absolute(path.value), source: source.value.trim(),
+        readOnly: panel.querySelector("#vfs-readonly").checked};
+      if (preferences.mounts.some(mount => mount.path === config.path)) throw new Error("Percorso già configurato.");
+      if (config.type === "directory") {
+        if (typeof showDirectoryPicker !== "function") throw new Error("Il browser non supporta la scelta di cartelle.");
+        directoryHandles.set(config.path, await showDirectoryPicker({mode: config.readOnly ? "read" : "readwrite"}));
+      }
+      const cloud = ["google", "microsoft"].includes(config.type);
+      if (cloud) await auth.token(config.type, driveScope(config));
+      try {
+        await register(admin, config);
+        if (cloud) {
+          try { await verifyMount(admin, config.path); }
+          catch (error) {
+            await admin.request("unmount", {path: config.path});
+            await admin.request("unregister_backend", {name: backendName(config.path)});
+            throw error;
+          }
+        }
+      } catch (error) {
+        directoryHandles.delete(config.path);
+        throw error;
+      }
+      preferences.mounts = [...preferences.mounts, config];
+      persist();
+      path.value = "";
+      await renderMounts();
+      feedback(feedbackNode, "Mount aggiunto.");
+    });
+  };
+  panel.querySelector("#terminal-export-form").onsubmit = event => {
+    event.preventDefault();
+    try {
+      preferences.exportRoot = absolute(root.value);
+      preferences.exportReadOnly = readonly.checked;
+      persist();
+      feedback(feedbackNode, activeTerminal ? "L’accesso verrà applicato al prossimo avvio del terminale." : "Accesso salvato.");
+    } catch (error) { feedback(feedbackNode, error.message, true); }
+  };
+  showState(state, detail);
+  void renderMounts().catch(error => feedback(feedbackNode, error.message, true));
+}
+
+async function verifyMount(client, path) {
+  const name = "verify:" + crypto.randomUUID();
+  await client.request("create_export", {name, root: path, read_only: true});
+  let connection;
+  try {
+    connection = await client.connect(name);
+    const peer = new Peer(connection.port);
+    try {
+      await peer.call("list", {path: "/"});
+    } finally { peer.close(); connection.port.close(); }
+  } finally {
+    await client.request("revoke", {name}).catch(() => {});
+    if (connection) await client.disconnect(connection.id).catch(() => {});
+  }
+}
+
+function settings() {
+  if (settingsWindow) { settingsWindow.box.focus(); return; }
+  const launcher = document.querySelector("#open-settings");
+  const panel = document.querySelector("#settings-template").content.firstElementChild.cloneNode(true);
+  const box = new WinBox({...windowOptions("Impostazioni", panel, 592, 625), onclose() {
+    settingsWindow = null;
+    launcher.focus();
+  }});
+  settingsWindow = {panel, box};
+  configureTabs(panel);
+  configureWallpaper(panel);
+  configureVFS(panel);
+  panel.querySelector('[role="tab"]').focus();
+}
+
+function terminal() {
+  if (activeTerminal) { activeTerminal.box.focus(); return; }
+  const launcher = document.querySelector("#open-terminal");
+  const frame = Object.assign(document.createElement("iframe"), {title: "Terminale PyTerm", className: "terminal-frame"});
+  const view = {frame, generation: 0, session: null};
+  view.box = new WinBox({...windowOptions("Terminale", frame, 1000, 660), onclose() {
+    activeTerminal = null;
+    view.generation++;
+    void release(view.session);
+    view.session = null;
+    launcher.focus();
+  }});
+  activeTerminal = view;
+  frame.src = new URL("index.html?pacfs=1", terminalURL).href;
+}
+
+addEventListener("message", async ({source, origin, data}) => {
+  const view = activeTerminal;
+  if (!view || source !== view.frame.contentWindow || origin !== location.origin ||
+      typeof data?.requestId !== "string") return;
+  const {type, requestId} = data;
+  if (type === "pacfs:terminal-disconnect" && view.requestId === requestId) {
+    view.generation++;
+    const previous = view.session;
+    view.session = null;
+    await release(previous);
+    return;
+  }
+  if (type !== "pacfs:terminal-connect") return;
+  view.requestId = requestId;
+  const generation = ++view.generation;
+  const previous = view.session;
+  view.session = null;
+  await release(previous);
+  let client, exportName, connection, session;
+  try {
+    client = await startService();
+    exportName = "terminal:" + crypto.randomUUID();
+    await client.request("create_export", {name: exportName,
+      root: preferences.exportRoot, read_only: preferences.exportReadOnly});
+    connection = await client.connect(exportName);
+    if (activeTerminal !== view || generation !== view.generation) {
+      connection.port.close();
+      await release({client, connection, exportName});
+      return;
+    }
+    const sso = new MessageChannel();
+    session = {client, exportName, connection, auth: auth.accept(sso.port1)};
+    view.session = session;
+    source.postMessage({type: "pacfs:terminal-ready", requestId, port: connection.port,
+      authPort: sso.port2, wheelURL, pyodideURL}, origin, [connection.port, sso.port2]);
+  } catch (error) {
+    if (connection) connection.port.close();
+    if (view.session === session) view.session = null;
+    if (connection && exportName) await release(session ?? {client, connection, exportName});
+    else if (exportName) await client.request("revoke", {name: exportName}).catch(() => {});
+    if (activeTerminal === view && generation === view.generation) {
+      source.postMessage({type: "pacfs:terminal-ready", requestId, error: error.message}, origin);
+    }
+  }
+});
+
+applyWallpaper();
+if (typeof WinBox !== "function") {
+  showState("error", "Esegui python -m examples.desktop.prepare");
+  indicator.textContent = "Prepara gli asset del desktop per avviarlo.";
+} else {
+  document.querySelector("#open-settings").onclick = settings;
+  document.querySelector("#open-terminal").onclick = terminal;
+  void startService().catch(() => {});
+}

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#141c29">
+  <title>Desktop pacfs</title>
+  <link rel="icon" href="./wallpapers/tramonto.webp" type="image/webp">
+  <link rel="stylesheet" href="./desktop.css">
+  <script defer src="../../dist/desktop/vendor/winbox.js"></script>
+  <script type="module" src="./desktop.mjs"></script>
+</head>
+<body>
+  <main id="desktop" aria-label="Desktop pacfs">
+    <nav class="launchers" aria-label="Applicazioni">
+      <button class="launcher" id="open-terminal" type="button">
+        <span class="app-icon terminal-icon" aria-hidden="true"><span>❯<b>_</b></span></span>
+        <span class="app-name">Terminale</span>
+      </button>
+      <button class="launcher" id="open-settings" type="button">
+        <span class="app-icon settings-icon" aria-hidden="true"><span>⚙</span></span>
+        <span class="app-name">Impostazioni</span>
+      </button>
+    </nav>
+    <footer class="desktop-bar">
+      <span class="desktop-name">pacfs</span>
+      <span id="service-status" class="service-status" role="status" data-state="starting">Avvio VFS…</span>
+    </footer>
+  </main>
+
+  <template id="settings-template">
+    <section class="settings" aria-label="Impostazioni desktop">
+      <div class="tabs" role="tablist" aria-label="Sezioni">
+        <button id="tab-wallpaper" role="tab" aria-selected="true" aria-controls="panel-wallpaper">Sfondo</button>
+        <button id="tab-vfs" role="tab" aria-selected="false" aria-controls="panel-vfs" tabindex="-1">Servizio VFS</button>
+      </div>
+      <section id="panel-wallpaper" role="tabpanel" aria-labelledby="tab-wallpaper" tabindex="0">
+        <h2>Immagine di sfondo</h2>
+        <div class="wallpaper-options">
+          <button type="button" class="wallpaper-option" data-wallpaper="tramonto"><img src="./wallpapers/tramonto.webp" alt=""><span>Tramonto sul mare</span></button>
+          <button type="button" class="wallpaper-option" data-wallpaper="alba"><img src="./wallpapers/alba.webp" alt=""><span>Alba sulla costa</span></button>
+          <button type="button" class="wallpaper-option plain-option" data-wallpaper="none"><span>Solo colore</span></button>
+        </div>
+        <form id="wallpaper-url-form" class="form-row">
+          <label for="wallpaper-url">URL personalizzato</label>
+          <div class="inline"><input id="wallpaper-url" type="url" required placeholder="https://…"><button type="submit">Usa URL</button></div>
+        </form>
+        <label class="form-row" for="wallpaper-fit">Adattamento
+          <select id="wallpaper-fit">
+            <option value="original">Dimensioni originali</option>
+            <option value="cover">Copri il desktop</option>
+            <option value="contain">Mostra tutta l’immagine</option>
+            <option value="repeat">Ripeti</option>
+          </select>
+        </label>
+        <h2>Colore di sfondo</h2>
+        <div id="palette" class="palette" aria-label="Palette"></div>
+        <p id="wallpaper-feedback" class="feedback" aria-live="polite"></p>
+      </section>
+
+      <section id="panel-vfs" role="tabpanel" aria-labelledby="tab-vfs" tabindex="0" hidden>
+        <div class="vfs-header">
+          <div><h2>Servizio VFS</h2><p id="vfs-status">Avvio…</p></div>
+          <div class="inline"><button id="vfs-start" type="button">Avvia</button><button id="vfs-stop" type="button">Arresta</button></div>
+        </div>
+        <h3>Mount attivi</h3>
+        <ul id="vfs-mounts" aria-label="Mount attivi"></ul>
+        <form id="vfs-mount-form" class="mount-form">
+          <h3>Aggiungi un mount</h3>
+          <label>Backend
+            <select id="vfs-type">
+              <option value="local">Memoria del worker</option>
+              <option value="indexeddb">IndexedDB pubblico</option>
+              <option value="private">IndexedDB privato</option>
+              <option value="directory">Cartella del PC</option>
+              <option value="google">Google Drive</option>
+              <option value="microsoft">OneDrive</option>
+            </select>
+          </label>
+          <label>Percorso VFS<input id="vfs-path" required placeholder="/archivio"></label>
+          <label id="vfs-source-row" hidden><span id="vfs-source-label"></span><input id="vfs-source"></label>
+          <label class="check"><input id="vfs-readonly" type="checkbox"> Sola lettura</label>
+          <button class="primary" type="submit">Monta</button>
+        </form>
+        <form id="terminal-export-form" class="mount-form">
+          <h3>Accesso del terminale</h3>
+          <label>Radice esposta sotto <code>/virtual</code><input id="export-root" required spellcheck="false"></label>
+          <label class="check"><input id="export-readonly" type="checkbox"> Sola lettura</label>
+          <button type="submit">Salva accesso</button>
+        </form>
+        <p id="vfs-feedback" class="feedback" aria-live="polite"></p>
+      </section>
+    </section>
+  </template>
+
+  <div id="sso-notice" class="notices" aria-live="polite"></div>
+  <dialog id="sso-dialog" aria-labelledby="sso-title">
+    <h2 id="sso-title">Accesso</h2>
+    <p id="sso-description"></p>
+    <div class="inline dialog-actions"><button type="button" data-cancel>Annulla</button><button type="button" class="primary" data-continue>Continua</button></div>
+  </dialog>
+  <noscript>Per avviare il desktop è necessario abilitare JavaScript.</noscript>
+</body>
+</html>
