@@ -208,12 +208,14 @@ risultare inadatto anche in un browser che supporta JSPI.
 
 La copertura comune comprende lettura e scrittura con `open`, accesso
 tramite `pathlib`, posizione e seek, `stat`, elenco directory,
-`mkdir`, `rmdir`, rimozione file, rinomina e `shutil.copyfile`.
-`os.stat` espone tipo e dimensione; timestamp, permessi e inode sono
-metadati sintetici. La modalità Python intercetta le API a percorso in
-Python. Descrittori reali in quella modalità, `mmap`, link simbolici,
-metadati POSIX e sostituzione atomica via `os.replace` restano fuori dal
-contratto comune.
+`mkdir`, `rmdir`, rimozione file, rinomina, `shutil.copyfile` e
+`shutil.copy`. In modalità Python, per una destinazione proiettata
+`shutil.copy` trasferisce i byte e convalida i percorsi senza applicare i
+bit di permesso della sorgente. `os.stat` espone tipo e dimensione.
+Timestamp, permessi e inode sono metadati sintetici. La modalità Python
+intercetta le API a percorso in Python. Descrittori reali in quella
+modalità, `mmap`, link simbolici, metadati POSIX e sostituzione atomica
+via `os.replace` restano fuori dal contratto comune.
 
 Il mount è su richiesta. Il servizio apre handle per file e serve letture
 a offset in blocchi fino a 128 KiB. I backend locali possono usare un

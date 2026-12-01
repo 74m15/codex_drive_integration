@@ -4,6 +4,7 @@ import errno
 import io
 import json
 import os
+import shutil
 import stat
 from base64 import b64decode, b64encode
 
@@ -271,6 +272,16 @@ def _rename(source, target, *, src_dir_fd=None, dst_dir_fd=None):
         origin.call("rename", source=old, target=new)
 
 
+def _copymode(src, dst, *, follow_symlinks=True):
+    projection, relative = _dispatch(dst)
+    if projection is None:
+        return _original[shutil, "copymode"](src, dst, follow_symlinks=follow_symlinks)
+    # The VFS exposes synthetic modes. Validate the operands without calling
+    # native chmod on a path that only exists in the projection.
+    os.stat(src, follow_symlinks=follow_symlinks)
+    projection.call("stat", path=relative)
+
+
 def mount_python(peer, path):
     from pyodide.ffi import can_run_sync
 
@@ -286,6 +297,7 @@ def mount_python(peer, path):
         wrappers.update({(os, name): _os_path(name) for name in
                          ("stat", "lstat", "listdir", "scandir", "mkdir", "rmdir", "unlink", "remove")})
         wrappers[os, "rename"] = _rename
+        wrappers[shutil, "copymode"] = _copymode
         for (module, attribute), wrapper in wrappers.items():
             _original[module, attribute] = getattr(module, attribute)
             setattr(module, attribute, wrapper)
