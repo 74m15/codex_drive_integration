@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from drive_integration import (
+from pacfs.drive import (
     AmbiguousPathError, FOLDER_MIME_TYPE, GoogleDrive, OneDrive, Response, copy_between,
 )
 from test_clients import ScriptedTransport, params, reply

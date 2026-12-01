@@ -14,7 +14,7 @@ dependencies = []
 websocket = ["websockets>=14,<17"]
 
 [tool.setuptools.packages.find]
-include = ["pacfs*", "drive_integration*"]
+include = ["pacfs*"]
 
 [tool.setuptools.package-data]
 "pacfs.browser" = ["*.mjs"]

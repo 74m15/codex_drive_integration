@@ -5,7 +5,7 @@ from io import BytesIO
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from drive_integration import DriveError, FOLDER_MIME_TYPE, GoogleDrive, OneDrive, Response
+from pacfs.drive import DriveError, FOLDER_MIME_TYPE, GoogleDrive, OneDrive, Response
 from examples.transfer_my_drive import transfer
 
 

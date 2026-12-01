@@ -26,8 +26,7 @@ async def read_config(directory):
 - [Google Drive e OneDrive](docs/drive.md)
 - [Esempi eseguibili](examples/README.md)
 
-I client Drive sono disponibili in `pacfs.drive`. Gli import Python
-`drive_integration` rimangono compatibili. Il nome della distribuzione è `pacfs`.
+Installa la distribuzione `pacfs` e importa i client cloud da `pacfs.drive`.
 
 ```sh
 python -m unittest discover -s tests -v

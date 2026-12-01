@@ -2,7 +2,7 @@ import asyncio
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
-from drive_integration import DriveError, GoogleDrive, OneDrive, Progress, Response
+from pacfs.drive import DriveError, GoogleDrive, OneDrive, Progress, Response
 
 from test_clients import ScriptedTransport, reply
 
@@ -20,7 +20,7 @@ class RetryProgressTests(unittest.IsolatedAsyncioTestCase):
             reply({"id": "first"}), reply({}, 502), reply({"id": "second"}),
         )
         client = GoogleDrive(token, max_retries=5, transport=transport)
-        with patch("drive_integration._http.asyncio.sleep", new_callable=AsyncMock) as sleep:
+        with patch("pacfs.drive._http.asyncio.sleep", new_callable=AsyncMock) as sleep:
             await client.get_metadata("first")
             await client.get_metadata("second")
         self.assertEqual([call.args[0] for call in sleep.await_args_list], [1, 2, 4, 8, 8, 1])
@@ -31,7 +31,7 @@ class RetryProgressTests(unittest.IsolatedAsyncioTestCase):
     async def test_default_budget_and_permanent_failure(self):
         transport = ScriptedTransport(*(reply({}, 503) for _ in range(5)), reply({}, 404))
         client = OneDrive(lambda _: "token", transport=transport)
-        with patch("drive_integration._http.asyncio.sleep", new_callable=AsyncMock) as sleep:
+        with patch("pacfs.drive._http.asyncio.sleep", new_callable=AsyncMock) as sleep:
             for status in (503, 404):
                 with self.assertRaises(DriveError) as error:
                     await client.get_metadata("item")
@@ -55,7 +55,7 @@ class RetryProgressTests(unittest.IsolatedAsyncioTestCase):
         async def yield_control(_):
             await original_sleep(0)
 
-        with patch("drive_integration._http.asyncio.sleep", side_effect=yield_control) as sleep:
+        with patch("pacfs.drive._http.asyncio.sleep", side_effect=yield_control) as sleep:
             result = await asyncio.gather(client.get_metadata("first"), client.get_metadata("second"))
         self.assertEqual(result, [{"id": "first"}, {"id": "second"}])
         self.assertEqual([call.args[0] for call in sleep.await_args_list], [1, 1, 2])
@@ -68,7 +68,7 @@ class RetryProgressTests(unittest.IsolatedAsyncioTestCase):
             reply({}, 503), Response(200, b"data"),
         )
         client = OneDrive(token, transport=transport)
-        with patch("drive_integration._http.asyncio.sleep", new_callable=AsyncMock):
+        with patch("pacfs.drive._http.asyncio.sleep", new_callable=AsyncMock):
             self.assertEqual(await client.read_file("file", on_progress=progress), b"data")
         token.assert_called_once_with("microsoft")
         self.assertTrue(all("Authorization" not in call[2] for call in transport.calls[1:]))
