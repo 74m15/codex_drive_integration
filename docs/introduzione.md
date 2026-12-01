@@ -29,6 +29,23 @@ attesa del file, secondo le capacità del backend. Per file grandi usa
 `read_into` e `write_from` con percorsi o stream binari. Il trasferimento RPC
 a blocchi è automatico anche con `read` e `write`. [Dettagli](rpc.md#file-grandi).
 
+Puoi passare un client di `pacfs.drive` direttamente a `mount`. Il VFS usa
+l'adattatore Drive e parte dalla radice dell'utente. Per montare una cartella
+selezionata tramite ID, costruisci esplicitamente l'adattatore.
+
+```python
+from pacfs.backends.drive import DriveBackend
+from pacfs.drive import GoogleDrive, OneDrive
+
+google = GoogleDrive(get_token)
+fs.mount("/google", google)
+fs.mount("/onedrive", OneDrive(get_token))
+fs.mount("/team", DriveBackend(google, root_id=google_folder_id))
+```
+
+Per gli altri backend il controllo dei metodi richiesti avviene al momento
+di `mount`. [Contratto del backend](rpc.md#nuovo-backend)
+
 Per codice esistente con `open`, `io`, `os`, `pathlib` o `shutil`,
 `Workspace.checkout` materializza una copia in una directory locale vuota.
 `Workspace.publish` invia i file nuovi e modificati. Per i file esistenti

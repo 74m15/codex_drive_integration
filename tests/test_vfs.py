@@ -48,6 +48,46 @@ class VFSTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(FileNotFoundError):
             await fs.stat("/two/tree/shadow")
 
+    async def test_mount_accepts_drive_clients_directly(self):
+        providers = (
+            (GoogleDrive, "/google", {"mimeType": FOLDER_MIME_TYPE}, "files", "/drive/v3/files/root"),
+            (OneDrive, "/onedrive", {"folder": {}}, "value", "/v1.0/me/drive/root"),
+        )
+        for client, path, directory, children, root_url in providers:
+            with self.subTest(provider=client.__name__):
+                root = {"id": "my-root", "name": "Root", **directory}
+                page = {children: [{"id": "first", "name": "file.txt", "size": 3}]}
+                transport = ScriptedTransport(reply(root), reply(page), reply(root))
+                fs = VFS()
+                fs.mount(path, client(lambda _: "token", transport=transport))
+                self.assertEqual(transport.calls, [])
+                self.assertEqual(await fs.list(path), [
+                    {"name": "file.txt", "kind": "file", "size": 3, "version": None},
+                ])
+                self.assertEqual((await fs.stat(path))["kind"], "directory")
+                self.assertIn(root_url, transport.calls[0][1])
+
+    async def test_invalid_backend_is_rejected_without_registering_the_mount(self):
+        fs = VFS()
+        with self.assertRaisesRegex(TypeError, r"missing backend methods: stat, list, read"):
+            fs.mount("/invalid", object())
+        self.assertEqual(await fs.list("/"), [])
+
+    async def test_rpc_backend_accepts_the_vfs_operations(self):
+        fs = VFS()
+        local = self.backend("rpc")
+        fs.mount("/remote", RemoteBackend.from_server(Server(local, "owner")))
+        await fs.mkdir("/remote/a")
+        self.assertEqual(await fs.list("/remote/a"), [])
+        created = await fs.write("/remote/a/file", b"first", create_only=True)
+        await fs.write("/remote/a/file", b"second", version=created["version"])
+        await fs.rename("/remote/a/file", "/remote/a/renamed")
+        self.assertEqual((await fs.stat("/remote/a/renamed"))["name"], "renamed")
+        self.assertEqual(await fs.read("/remote/a/renamed"), b"second")
+        await fs.remove("/remote/a/renamed")
+        await fs.remove("/remote/a")
+        self.assertEqual(await fs.list("/remote"), [])
+
     async def test_drive_subtree_mounts_resolve_relative_to_selected_ids(self):
         google_root = {"id": "google-folder", "name": "Shared", "mimeType": FOLDER_MIME_TYPE}
         document = {"id": "doc", "name": "one/two.txt", "mimeType": "text/plain", "size": "3"}

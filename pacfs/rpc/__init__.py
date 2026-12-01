@@ -9,15 +9,14 @@ from contextvars import ContextVar
 from contextlib import aclosing
 from uuid import uuid4
 
-from ..backends import ConflictError
+from ..backends import BACKEND_METHODS, ConflictError
 from ..vfs import MountError
 from ..streams import CHUNK_SIZE, iter_backend, validate_chunk_size
 from .transfers import Transfers, TransferLimitError
 
 _MUTATIONS = {"write", "mkdir", "remove", "rename"}
-_FILESYSTEM = {"stat", "list", "read", "write", "mkdir", "remove", "rename"}
 _TRANSFER = {"open_read", "read_chunk", "open_write", "write_chunk", "finish_write", "close_transfer"}
-_METHODS = _FILESYSTEM | _TRANSFER
+_METHODS = set(BACKEND_METHODS) | _TRANSFER
 _ERRORS = {
     "FileNotFoundError": FileNotFoundError, "FileExistsError": FileExistsError,
     "NotADirectoryError": NotADirectoryError, "IsADirectoryError": IsADirectoryError,

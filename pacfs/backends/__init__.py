@@ -3,6 +3,9 @@
 from typing import Protocol, TypedDict
 
 
+BACKEND_METHODS = ("stat", "list", "read", "write", "mkdir", "remove", "rename")
+
+
 class Entry(TypedDict):
     name: str
     kind: str

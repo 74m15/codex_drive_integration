@@ -219,8 +219,10 @@ export class DirectoryHandleBackend {
   }
 
   async readBlob(path) {
-    const [parent, name] = await this.#parent(path);
-    const handle = await parent.getFileHandle(name);
+    if (pathOf(path) === "/") throw new FsError("IsADirectoryError", path);
+    const handle = await this.#find(...await this.#parent(path));
+    if (!handle) throw new FsError("FileNotFoundError", path);
+    if (handle.kind === "directory") throw new FsError("IsADirectoryError", path);
     return handle.getFile();
   }
 

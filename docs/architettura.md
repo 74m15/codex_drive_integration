@@ -35,7 +35,7 @@ gli ID visitati e il server rifiuta un ID ripetuto o più di 16 passaggi.
 | PC tramite browser | `DirectoryHandleBackend` usa un handle concesso dall’utente. Legge un nuovo snapshot di ogni file. Le modifiche diventano visibili alla richiesta successiva, senza watcher. Il confronto della versione è best effort se altri processi scrivono. Il rename portabile non è esposto. |
 | IndexedDB pubblico | Stesso namespace per origine, profilo e partizione di storage. Dati e controllo della versione sono aggiornati nella stessa transazione. Persistenza e capienza seguono le politiche di quota del browser. |
 | IndexedDB privato | Namespace scelto dal chiamante con `tabId`. L’esempio salva l’ID in `sessionStorage` per i reload. L’esempio usa Web Locks, quando disponibili, per separare due tab aperti che hanno ereditato lo stesso ID. La separazione è logica e i dati restano nello storage fino alla rimozione. |
-| Google Drive e OneDrive | `DriveBackend` parte da un ID radice. Gli omonimi Google rendono ambiguo un percorso. Scritture condizionali e rename atomici non sono disponibili tramite l’adattatore. I documenti nativi Google si esportano con il client Drive. |
+| Google Drive e OneDrive | `mount` adatta i client Drive alla radice dell’utente. Per selezionare una cartella tramite ID si usa `DriveBackend` esplicitamente. Gli omonimi Google rendono ambiguo un percorso. Scritture condizionali e rename atomici non sono disponibili tramite l’adattatore. I documenti nativi Google si esportano con il client Drive. |
 
 Si usano richieste asincrone. `Workspace` permette di eseguire codice
 sincrono preesistente su una copia locale. Il mount trasparente in Emscripten

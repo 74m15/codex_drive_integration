@@ -1,7 +1,9 @@
 from contextlib import aclosing
 from dataclasses import dataclass
 
-from .backends import Backend
+from .backends import BACKEND_METHODS, Backend
+from .backends.drive import DriveBackend
+from .drive import GoogleDrive, OneDrive
 from .paths import absolute, segments, within
 from .streams import (
     CHUNK_SIZE, TransferProgress, iter_backend, source_chunks, store_chunks,
@@ -24,12 +26,18 @@ class VFS:
     def __init__(self):
         self._mounts = {}
 
-    def mount(self, path, backend: Backend, *, root="/", read_only=False):
+    def mount(self, path, backend: Backend | GoogleDrive | OneDrive, *, root="/", read_only=False):
+        """Mount a backend or adapt a Drive client from its default root."""
         key = segments(path)
         if isinstance(backend, VFS):
             raise MountError("Mount a backend or an RPC export instead of a VFS view")
         if key in self._mounts:
             raise MountError(f"Already mounted: {path}")
+        if isinstance(backend, (GoogleDrive, OneDrive)):
+            backend = DriveBackend(backend)
+        missing = [name for name in BACKEND_METHODS if not callable(getattr(backend, name, None))]
+        if missing:
+            raise TypeError(f"{type(backend).__name__} is missing backend methods: {', '.join(missing)}")
         if self._has_dependency(backend, set()):
             raise MountError("Mount creates a local export cycle")
         self._mounts[key] = _Mount(backend, segments(root), read_only)
