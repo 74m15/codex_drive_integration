@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shell pacfs</title>
+  <link rel="stylesheet" href="./shell.css">
+  <script type="module" src="./main.mjs"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Shell pacfs</h1>
+      <p id="status" role="status">Avvio del servizio VFS…</p>
+    </header>
+    <div class="actions">
+      <button id="native" disabled>Monta cartella del PC</button>
+      <button id="probe" disabled>Prova il mount Python</button>
+    </div>
+    <section aria-label="Terminale">
+      <pre id="terminal" role="log" aria-live="polite"></pre>
+      <form id="command">
+        <label id="prompt" for="line">pacfs:$</label>
+        <input id="line" aria-label="Comando shell" autocomplete="off" spellcheck="false" disabled>
+        <button id="execute" disabled>Esegui</button>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

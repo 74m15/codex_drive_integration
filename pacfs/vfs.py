@@ -86,19 +86,35 @@ class VFS:
         return mount, real
 
     async def stat(self, path):
+        return await self._stat(path, versioned=True)
+
+    async def stat_metadata(self, path):
+        """Read metadata without computing a version if supported by the backend."""
+        return await self._stat(path, versioned=False)
+
+    async def _stat(self, path, *, versioned):
         parts = segments(path)
         if not parts or self._virtual_children(parts):
             return self._directory(parts[-1] if parts else "")
         mount, real = self._resolve(parts)
-        result = await mount.backend.stat(real)
+        stat = mount.backend.stat if versioned else getattr(mount.backend, "stat_metadata", mount.backend.stat)
+        result = await stat(real)
         return {**result, "name": parts[-1]}
 
     async def list(self, path):
+        return await self._list(path, versioned=True)
+
+    async def list_metadata(self, path):
+        """List entries without computing versions if supported by the backend."""
+        return await self._list(path, versioned=False)
+
+    async def _list(self, path, *, versioned):
         parts = segments(path)
         children = self._virtual_children(parts)
         try:
             mount, real = self._resolve(parts)
-            entries = await mount.backend.list(real)
+            listdir = mount.backend.list if versioned else getattr(mount.backend, "list_metadata", mount.backend.list)
+            entries = await listdir(real)
         except (FileNotFoundError, NotADirectoryError):
             if not children and parts:
                 raise
@@ -113,6 +129,15 @@ class VFS:
             raise IsADirectoryError(path)
         mount, real = self._resolve(parts)
         return await mount.backend.read(real)
+
+    async def open_reader(self, path):
+        """Return a seekable backend reader when the backend provides one."""
+        parts = segments(path)
+        if not parts or self._virtual_children(parts):
+            raise IsADirectoryError(path)
+        mount, real = self._resolve(parts)
+        open_reader = getattr(mount.backend, "open_reader", None)
+        return await open_reader(real) if open_reader is not None else None
 
     async def iter_read(self, path, *, chunk_size=CHUNK_SIZE):
         parts = segments(path)

@@ -64,6 +64,7 @@ del backend. [Trasferimenti a blocchi e ripresa degli upload](rpc.md#file-grandi
 
 - [VFS, metadati e operazioni comuni](introduzione.md)
 - [Confini dei mount, concorrenza e persistenza](architettura.md)
+- [Configurare il servizio VFS e proiettarne i mount in Pyodide](servizio-vfs.md)
 - [Protocollo RPC e implementazione di un nuovo backend](rpc.md)
 - [Shell interattiva per navigare e copiare tra mount](tutorial.md#shell-interattiva)
 - [Esempi eseguibili per Python e browser](../examples/README.md)

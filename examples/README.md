@@ -3,6 +3,7 @@
 | Scenario | Esempio |
 | --- | --- |
 | Gestire una foresta con una shell interattiva | `python -m examples.shell`, vedi il [tutorial](../docs/tutorial.md#shell-interattiva) |
+| Amministrare il VFS dalla shell browser e provare il mount Pyodide | [App shell](service/index.html), avvio descritto nella [guida](../docs/servizio-vfs.md) |
 | Usare `open` su uno snapshot locale e pubblicare le modifiche | `python -m examples.workspace` |
 | Montare cartelle Google Drive e OneDrive | `python -m examples.drive_mounts` con i token descritti nella [guida Drive](../docs/drive.md) |
 | Trasferire My Drive nella cartella Google di OneDrive | `python -m examples.transfer_my_drive` |

@@ -10,11 +10,11 @@ import shlex
 import sys
 from tempfile import TemporaryDirectory
 
-from pacfs import VFS
 from pacfs.backends.local import LocalBackend
 from pacfs.drive import DriveError
 from pacfs.paths import absolute, segments, within
-from pacfs.rpc import RPCError
+from pacfs.service import VFSService
+from pacfs.service.browser import Admin
 
 
 class CommandParser(argparse.ArgumentParser):
@@ -23,8 +23,11 @@ class CommandParser(argparse.ArgumentParser):
 
 
 class Shell:
-    def __init__(self, fs=None, *, cwd="/"):
-        self.fs = VFS() if fs is None else fs
+    def __init__(self, fs=None, *, cwd="/", admin=None, read_line=None):
+        self.service = VFSService() if fs is None else None
+        self.fs = self.service.vfs if self.service is not None else fs
+        self.admin = Admin(self.service) if self.service is not None else admin
+        self.read_line = read_line
         self.cwd = "/"
         self.cwd = self.path(cwd)
         self.mounts = {}
@@ -45,7 +48,17 @@ class Shell:
 
     def mount_local(self, path, directory, *, read_only=False):
         path = self.path(path)
-        self.fs.mount(path, LocalBackend(directory), read_only=read_only)
+        backend = LocalBackend(directory)
+        if self.service is None:
+            self.fs.mount(path, backend, read_only=read_only)
+        else:
+            name = "local:" + path
+            self.service.register_backend(name, backend)
+            try:
+                self.service.mount(path, name, read_only=read_only)
+            except Exception:
+                self.service.unregister_backend(name)
+                raise
         self.mounts[path] = (Path(directory).resolve(), read_only)
 
     def _commands(self):
@@ -54,7 +67,7 @@ class Shell:
 
         def add(name, description, *arguments):
             command = commands.add_parser(name, help=description, description=description, add_help=False)
-            command.set_defaults(handler=getattr(self, "do_" + name))
+            command.set_defaults(handler=getattr(self, "do_" + name.replace("-", "_")))
             for argument in arguments:
                 command.add_argument(argument)
             return command
@@ -91,6 +104,19 @@ class Shell:
         mount.add_argument("local", nargs="?")
         mount.add_argument("--read-only", action="store_true")
         add("umount", "Unmount a virtual path", "path")
+        if self.admin:
+            add("status", "Show backends, mounts, exports and active operations")
+            backend = add("backend", "Register a backend", "name")
+            backend.add_argument("kind", choices=("local", "indexeddb"))
+            backend.add_argument("source", nargs="?", help="local directory or database name")
+            backend.add_argument("--scope", choices=("public", "private"), default="public")
+            backend.add_argument("--tab-id")
+            add("backend-remove", "Remove an unmounted backend", "name")
+            export = add("export", "Create a scoped export", "name")
+            export.add_argument("root", nargs="?", default="/")
+            export.add_argument("--read-only", action="store_true")
+            add("revoke", "Revoke an export and close its handles", "name")
+            add("shutdown", "Stop the shared VFS service")
         self.command_parsers = commands.choices
         return parser
 
@@ -98,7 +124,10 @@ class Shell:
         """Read commands using input() until exit or EOF."""
         while True:
             try:
-                line = input(f"pacfs:{self.cwd}$ ")
+                prompt = f"pacfs:{self.cwd}$ "
+                line = input(prompt) if self.read_line is None else await self.read_line(prompt)
+                if line is None:
+                    return
             except EOFError:
                 print()
                 return
@@ -109,7 +138,7 @@ class Shell:
                 args = self.parser.parse_args(tokens)
                 if await args.handler(args) is False:
                     return
-            except (OSError, ValueError, DriveError, RPCError, NotImplementedError) as error:
+            except (OSError, ValueError, KeyError, DriveError, RuntimeError) as error:
                 print(f"pacfs: {error or type(error).__name__}", file=sys.stderr)
 
     async def do_help(self, args):
@@ -299,19 +328,61 @@ class Shell:
 
     async def do_mount(self, args):
         if args.path is None and args.local is None and not args.read_only:
-            for path, (directory, read_only) in sorted(self.mounts.items()):
-                print(f"{path} <- {directory} ({'ro' if read_only else 'rw'})")
+            if self.admin:
+                status = await self.admin.request("status")
+                for path, mount in sorted(status["mounts"].items()):
+                    print(f"{path} <- {mount['backend']} ({'ro' if mount['read_only'] else 'rw'})")
+            else:
+                for path, (directory, read_only) in sorted(self.mounts.items()):
+                    print(f"{path} <- {directory} ({'ro' if read_only else 'rw'})")
             return
         if args.path is None or args.local is None:
-            raise ValueError("Usage: mount VFS_PATH HOST_DIRECTORY [--read-only]")
+            raise ValueError("Usage: mount VFS_PATH BACKEND_OR_LOCAL_DIRECTORY [--read-only]")
+        if self.admin:
+            status = await self.admin.request("status")
+            if args.local in status["backends"] or self.service is None:
+                await self.admin.request("mount", path=self.path(args.path), name=args.local,
+                                         read_only=args.read_only)
+                return
         self.mount_local(args.path, args.local, read_only=args.read_only)
 
     async def do_umount(self, args):
         path = self.path(args.path)
         if within(segments(self.cwd), segments(path)):
             raise ValueError("Leave the mount before unmounting it")
-        self.fs.unmount(path)
+        if self.admin:
+            await self.admin.request("unmount", path=path)
+            if path in self.mounts and self.service is not None:
+                await self.admin.request("unregister_backend", name="local:" + path)
+        else:
+            self.fs.unmount(path)
         self.mounts.pop(path, None)
+
+    async def do_status(self, args):
+        print(json.dumps(await self.admin.request("status"), indent=2))
+
+    async def do_backend(self, args):
+        if args.kind == "local":
+            if args.source is None:
+                raise ValueError("Specify the local directory")
+            await self.admin.request("register_local", name=args.name, directory=args.source)
+        else:
+            await self.admin.request("register_indexeddb", name=args.name, database=args.source,
+                                     scope=args.scope, tab_id=args.tab_id)
+
+    async def do_backend_remove(self, args):
+        await self.admin.request("unregister_backend", name=args.name)
+
+    async def do_export(self, args):
+        await self.admin.request("create_export", name=args.name, root=self.path(args.root),
+                                 read_only=args.read_only)
+
+    async def do_revoke(self, args):
+        await self.admin.request("revoke", name=args.name)
+
+    async def do_shutdown(self, args):
+        await self.admin.request("stop")
+        return False
 
 
 async def main():

@@ -21,6 +21,7 @@ async def read_config(directory):
 
 - [Introduzione alla documentazione](docs/README.md)
 - [Architettura, backend e concorrenza](docs/architettura.md)
+- [Servizio VFS, amministrazione e worker client](docs/servizio-vfs.md)
 - [Tutorial per browser, relay e MicroPython](docs/tutorial.md)
 - [Contratto RPC e sviluppo di nuovi backend](docs/rpc.md)
 - [Google Drive e OneDrive](docs/drive.md)

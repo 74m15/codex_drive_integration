@@ -50,6 +50,28 @@ class ShellTests(unittest.TestCase):
             self.assertEqual((second / "a b" / "dir" / "final.txt").read_text(), "contenuto")
             self.assertFalse((second / "a b" / "dir" / "binary").exists())
 
+    def test_shell_can_administer_a_service(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = shlex.quote(root)
+            commands = [
+                f"backend extra local {directory}",
+                "mount /extra extra",
+                "write /extra/note ciao",
+                "export guest /extra --read-only",
+                "status",
+                "revoke guest",
+                "umount /extra",
+                "backend-remove extra",
+                "shutdown",
+            ]
+            result = subprocess.run(
+                [sys.executable, "-m", "examples.shell"],
+                input="\n".join(commands) + "\n", capture_output=True, text=True, check=True,
+            )
+            self.assertEqual(result.stderr, "")
+            self.assertIn('"guest"', result.stdout)
+            self.assertEqual((Path(root) / "note").read_text(), "ciao")
+
     def test_errors_leave_shell_running_and_preserve_files(self):
         result = subprocess.run(
             [sys.executable, "-m", "examples.shell"],

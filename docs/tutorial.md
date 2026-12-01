@@ -45,6 +45,12 @@ virgolette, percorsi assoluti o relativi, `.` e `..`. I pattern per `find`
 si passano tra virgolette. La shell esegue un comando VFS per riga.
 Usa `help COMANDO` per la sintassi e `exit` o EOF per uscire.
 
+## Shell amministrativa nel browser
+
+La [guida al servizio VFS](servizio-vfs.md) descrive l'avvio del worker
+proprietario, la configurazione dei client e l'applicazione browser che
+esegue la stessa shell Python.
+
 ## Worker, IndexedDB e directory del PC
 
 Dalla radice del progetto crea la wheel e avvia un server locale.

@@ -48,6 +48,15 @@ class Server:
         )
         self._mutations = OrderedDict()
 
+    @property
+    def active_transfers(self):
+        return sum(session.receipt is None for session in self._transfers.sessions.values())
+
+    async def close_transfers(self):
+        for transfer_id in tuple(self._transfers.sessions):
+            await self._transfers.close_transfer(transfer_id)
+        self._transfers.sessions.clear()
+
     async def _apply(self, method, params, key, fingerprint):
         if method in _TRANSFER:
             return await getattr(self._transfers, method)(**params)

@@ -1,0 +1,20 @@
+:root {
+  color-scheme: dark;
+  font: 16px system-ui, sans-serif;
+  background: #101413;
+  color: #e9f0e9;
+}
+body { margin: 0; }
+main { width: min(100% - 2rem, 62rem); margin: clamp(1.5rem, 5vw, 4rem) auto; }
+h1 { margin: 0 0 .4rem; font-size: clamp(2rem, 6vw, 3.6rem); letter-spacing: -.05em; }
+#status { color: #b6c8be; margin: 0 0 1.5rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-bottom: 1rem; }
+button { font: inherit; background: #243d35; color: inherit; border: 1px solid #44695d; border-radius: .4rem; padding: .5rem .85rem; }
+button:disabled { opacity: .55; }
+section { border: 1px solid #374d45; border-radius: .7rem; overflow: hidden; background: #151d1a; }
+pre { box-sizing: border-box; margin: 0; padding: 1.1rem; height: min(56vh, 30rem); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+pre, form, input { font: .94rem/1.5 ui-monospace, monospace; }
+form { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; padding: .8rem 1rem; background: #1b2b25; }
+form label { color: #a7e4c2; }
+input { flex: 1; min-width: 6rem; background: #121b17; border: 1px solid #44695d; border-radius: .3rem; padding: .42rem .5rem; color: inherit; }
+:focus-visible { outline: 2px solid #a7e4c2; outline-offset: 3px; }

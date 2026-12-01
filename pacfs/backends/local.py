@@ -27,13 +27,13 @@ class LocalBackend:
         return current
 
     @staticmethod
-    def _entry(file):
+    def _entry(file, *, versioned=True):
         stat = file.stat()
         directory = file.is_dir()
         if not directory and not file.is_file():
             raise OSError(f"Unsupported filesystem entry: {file}")
         version = None
-        if not directory:
+        if not directory and versioned:
             digest = hashlib.sha256()
             with file.open("rb") as stream:
                 for chunk in iter(lambda: stream.read(CHUNK_SIZE), b""):
@@ -45,8 +45,17 @@ class LocalBackend:
     async def stat(self, path):
         return self._entry(self._path(path))
 
+    async def stat_metadata(self, path):
+        return self._entry(self._path(path), versioned=False)
+
     async def list(self, path):
-        return [self._entry(child) for child in self._path(path).iterdir()
+        return self._list(path, versioned=True)
+
+    async def list_metadata(self, path):
+        return self._list(path, versioned=False)
+
+    def _list(self, path, *, versioned):
+        return [self._entry(child, versioned=versioned) for child in self._path(path).iterdir()
                 if not child.is_symlink() and (child.is_dir() or child.is_file())]
 
     async def read(self, path):
@@ -54,6 +63,12 @@ class LocalBackend:
         if not file.is_dir() and file.exists() and not file.is_file():
             raise OSError(f"Unsupported filesystem entry: {file}")
         return file.read_bytes()
+
+    async def open_reader(self, path):
+        file = self._path(path)
+        if not file.is_dir() and file.exists() and not file.is_file():
+            raise OSError(f"Unsupported filesystem entry: {file}")
+        return file.open("rb")
 
     async def iter_read(self, path, *, chunk_size=CHUNK_SIZE):
         validate_chunk_size(chunk_size)
