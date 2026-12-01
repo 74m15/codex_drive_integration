@@ -1,6 +1,6 @@
 import {Peer} from "./rpc.mjs";
 
-export const defaultPyodideURL = "https://cdn.jsdelivr.net/pyodide/v0.29.3/full/pyodide.mjs";
+export const defaultPyodideURL = "https://cdn.jsdelivr.net/pyodide/v314.0.7/full/pyodide.mjs";
 
 function serviceError(message) {
   return Object.assign(new Error(message?.message ?? "VFS service unavailable"), {detail: message});

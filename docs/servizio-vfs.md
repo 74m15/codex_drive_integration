@@ -45,7 +45,7 @@ const admin = await VFSAdminClient.start({
 ```
 
 `start()` crea un worker di tipo modulo, gli trasferisce la porta di
-amministrazione e attende lo stato `ready`. Il worker carica Pyodide 0.29.3
+amministrazione e attende lo stato `ready`. Il worker carica Pyodide 314.0.7
 e installa la wheel con `micropip`. Puoi passare `pyodideURL` per usare
 una distribuzione Pyodide ospitata sullo stesso server. L'opzione
 `workerURL` consente di fornire un entry point compatibile. Le due opzioni

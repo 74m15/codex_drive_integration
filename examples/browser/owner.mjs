@@ -1,4 +1,4 @@
-import {loadPyodide} from "https://cdn.jsdelivr.net/pyodide/v0.29.3/full/pyodide.mjs";
+import {defaultPyodideURL} from "../../pacfs/browser/service.mjs";
 import {DirectoryHandleBackend, IndexedDBBackend} from "../../pacfs/browser/backends.mjs";
 import {connectRelay, Peer, serveBackend} from "../../pacfs/browser/rpc.mjs";
 
@@ -24,6 +24,7 @@ async function mountJavascript(name, backend) {
 self.onmessage = async ({data}) => {
   try {
     if (data.type === "start") {
+      const {loadPyodide} = await import(defaultPyodideURL);
       runtime = await loadPyodide();
       await runtime.loadPackage("micropip");
       runtime.globals.set("wheel_url", data.wheel);

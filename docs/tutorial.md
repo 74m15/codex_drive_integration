@@ -60,7 +60,7 @@ python -m pip wheel --no-deps . -w dist
 python -m http.server 8000 --bind 127.0.0.1
 ```
 
-Apri `http://127.0.0.1:8000/examples/browser/`. L'esempio scarica Pyodide
+Apri `http://127.0.0.1:8000/examples/browser/`. L'esempio scarica Pyodide 314.0.7
 da jsDelivr e installa la wheel dal server locale. Premi **Avvia worker**
 e **Prova i mount**. Il secondo worker scrive in `/shared` e il main thread
 legge l'output. Due tab aperti allo stesso indirizzo usano lo stesso IndexedDB
