@@ -1,6 +1,7 @@
 import {defaultPyodideURL, VFSAdminClient} from "../../pacfs/browser/service.mjs";
 import {Peer} from "../../pacfs/browser/rpc.mjs";
 import {desktopAuth} from "./auth.mjs";
+import {desktopTaskbar} from "./taskbar.mjs";
 
 const params = new URLSearchParams(location.search);
 let wheelURL;
@@ -64,9 +65,12 @@ function persist() {
 const desktop = document.querySelector("#desktop");
 const indicator = document.querySelector("#service-status");
 const terminalLauncher = document.querySelector("#open-terminal");
+const settingsLauncher = document.querySelector("#open-settings");
+const explorerLauncher = document.querySelector("#open-explorer");
+const taskbar = desktopTaskbar();
 const terminals = new Map();
 let terminalNumber = 0;
-let admin, startup, settingsWindow;
+let admin, startup, settingsWindow, explorerWindow;
 let state = "starting";
 let detail = "";
 let busy = false;
@@ -208,14 +212,17 @@ async function stopService() {
   const client = admin;
   if (!client) return;
   terminalLauncher.disabled = true;
+  explorerLauncher.disabled = true;
   try {
     for (const {box} of terminals.values()) box.close();
+    explorerWindow?.box.close();
     await client.stop();
     admin = null;
     showState("stopped");
     await renderMounts();
   } finally {
     terminalLauncher.disabled = false;
+    explorerLauncher.disabled = false;
   }
 }
 
@@ -271,9 +278,10 @@ async function performVFS(action) {
 }
 
 function windowOptions(title, node, width, height) {
-  return {title, mount: node, x: "center", y: "center",
-    width: Math.min(width, innerWidth - 16), height: Math.min(height, innerHeight - 60),
-    top: 8, right: 8, bottom: 45, left: 8, class: ["pacfs-window", "no-full"]};
+  const top = taskbar.bar.offsetHeight;
+  height = Math.min(height, innerHeight - top);
+  return {title, mount: node, x: "center", y: top + Math.floor((innerHeight - top - height) / 2),
+    width: Math.min(width, innerWidth), height, top, class: ["pacfs-window", "no-full"]};
 }
 
 function configureTabs(panel) {
@@ -423,7 +431,8 @@ function configureVFS(panel) {
       preferences.exportRoot = absolute(root.value);
       preferences.exportReadOnly = readonly.checked;
       persist();
-      feedback(feedbackNode, terminals.size ? "L’accesso verrà applicato alle prossime connessioni." : "Accesso salvato.");
+      feedback(feedbackNode, terminals.size || explorerWindow ?
+        "L’accesso verrà applicato alle prossime connessioni." : "Accesso salvato.");
     } catch (error) { feedback(feedbackNode, error.message, true); }
   };
   showState(state, detail);
@@ -447,18 +456,22 @@ async function verifyMount(client, path) {
 }
 
 function settings() {
-  if (settingsWindow) { settingsWindow.box.focus(); return; }
-  const launcher = document.querySelector("#open-settings");
+  if (settingsWindow) {
+    if (settingsWindow.box.min) settingsWindow.box.restore();
+    settingsWindow.box.focus();
+    settingsWindow.panel.querySelector('[aria-selected="true"]').focus();
+    return;
+  }
   const panel = document.querySelector("#settings-template").content.firstElementChild.cloneNode(true);
-  const box = new WinBox({...windowOptions("Impostazioni", panel, 592, 625), onclose() {
-    settingsWindow = null;
-    launcher.focus();
-  }});
+  const focus = () => panel.querySelector('[aria-selected="true"]').focus();
+  const box = taskbar.open(windowOptions("Impostazioni", panel, 592, 625), {
+    launcher: settingsLauncher, focus, onclose() { settingsWindow = null; },
+  });
   settingsWindow = {panel, box};
   configureTabs(panel);
   configureWallpaper(panel);
   configureVFS(panel);
-  panel.querySelector('[role="tab"]').focus();
+  focus();
 }
 
 function terminal() {
@@ -467,26 +480,71 @@ function terminal() {
     title: "Terminale PyTerm " + number, className: "terminal-frame",
   });
   const options = windowOptions("Terminale " + number, frame, 1000, 660);
-  // Keep the launcher reachable, including when a terminal is maximized.
-  const left = Math.ceil(terminalLauncher.getBoundingClientRect().right) + 8;
-  const availableWidth = innerWidth - left - options.right;
-  const width = Math.min(options.width, availableWidth);
-  const x = left + Math.floor((availableWidth - width) / 2);
-  const y = Math.max(options.top, Math.floor((innerHeight - options.bottom - options.height) / 2)) +
-    24 * (terminals.size % 4);
-  const height = Math.min(options.height, innerHeight - y - options.bottom);
+  options.y = Math.min(options.y + 24 * (terminals.size % 4), innerHeight - options.height);
   let source;
   const view = {generation: 0, session: null};
-  view.box = new WinBox({...options, left, width, x, y, height, onclose() {
-    terminals.delete(source);
-    view.generation++;
-    void release(view.session);
-    view.session = null;
-    terminalLauncher.focus();
-  }});
+  view.box = taskbar.open(options, {
+    launcher: terminalLauncher,
+    focus() {
+      frame.contentWindow?.focus();
+      frame.contentDocument?.querySelector("#cmd")?.focus({preventScroll: true});
+    },
+    onclose() {
+      terminals.delete(source);
+      view.generation++;
+      void release(view.session);
+      view.session = null;
+    },
+  });
   source = frame.contentWindow;
   terminals.set(source, view);
   frame.src = new URL("index.html?pacfs=1", terminalURL).href;
+}
+
+function explorer(fileExplorer) {
+  if (explorerLauncher.disabled) return;
+  if (explorerWindow) {
+    if (explorerWindow.box.min) explorerWindow.box.restore();
+    explorerWindow.box.focus();
+    explorerWindow.ui.focus();
+    return;
+  }
+  const panel = document.querySelector("#explorer-template").content.firstElementChild.cloneNode(true);
+  const root = preferences.exportRoot;
+  const readOnly = preferences.exportReadOnly;
+  const ui = fileExplorer(panel, {readOnly});
+  const view = {ui};
+  view.box = taskbar.open(windowOptions("Esplora file", panel, 1080, 680), {
+    launcher: explorerLauncher, focus: ui.focus,
+    onclose() {
+      explorerWindow = null;
+      ui.close();
+      view.peer?.close();
+      void release(view.session);
+    },
+  });
+  explorerWindow = view;
+  ui.focus();
+  void (async () => {
+    let session;
+    try {
+      const client = await startService();
+      if (explorerWindow !== view) return;
+      const exportName = "explorer:" + crypto.randomUUID();
+      session = {client, exportName};
+      await client.request("create_export", {name: exportName, root, read_only: readOnly});
+      if (explorerWindow !== view) return;
+      session.connection = await client.connect(exportName);
+      if (explorerWindow !== view) return;
+      view.peer = new Peer(session.connection.port);
+      view.session = session;
+      ui.connect(view.peer);
+    } catch (error) {
+      if (explorerWindow === view) ui.fail(error);
+    } finally {
+      if (session && !view.session) await release(session);
+    }
+  })();
 }
 
 addEventListener("message", async ({source, origin, data}) => {
@@ -539,7 +597,12 @@ if (typeof WinBox !== "function") {
   showState("error", "Esegui python -m examples.desktop.prepare");
   indicator.textContent = "Prepara gli asset del desktop per avviarlo.";
 } else {
-  document.querySelector("#open-settings").onclick = settings;
-  terminalLauncher.onclick = terminal;
+  taskbar.bindLauncher(terminalLauncher, terminal);
+  taskbar.bindLauncher(settingsLauncher, settings);
+  taskbar.bindLauncher(explorerLauncher, () => {
+    void import("./explorer.mjs").then(({fileExplorer}) => explorer(fileExplorer)).catch(error => {
+      alert("Impossibile aprire Esplora file. Verifica gli asset del desktop. " + error.message);
+    });
+  });
   void startService().catch(() => {});
 }

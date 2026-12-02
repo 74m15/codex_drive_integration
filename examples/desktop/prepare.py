@@ -24,6 +24,8 @@ ASSETS = (
      "9cad698b24b432ff797742dda999b82a111f87fe520afae40be92381d3d14890"),
     ("lucide.mjs", "lucide@0.468.0/+esm",
      "adf43132a5c73c50472a79e6da8e7a50da8cb6f28ca52b4ca20be512bdb86f3b"),
+    ("zip.mjs", "@zip.js/zip.js@2.8.11/index.min.js",
+     "044e7124b5aecd4e9ddf95af5dc43c9bf6939b608da9b212ba9fe757b8d97545"),
 )
 
 

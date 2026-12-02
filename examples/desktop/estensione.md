@@ -121,7 +121,7 @@ colonna. Il nuovo pulsante apre la colonna seguente quando la prima è piena.
 
 In [desktop.mjs](desktop.mjs), estendi la firma di `terminal()` in modo
 che accetti un catalogo, un programma, una didascalia e il pulsante da
-rifocalizzare alla chiusura. All'inizio della funzione usa:
+usare per l'icona nella barra. All'inizio della funzione usa:
 
 ```javascript
 function terminal({
@@ -135,7 +135,7 @@ function terminal({
 ```
 
 Usa `title + " " + number` come primo argomento di `windowOptions()` e
-chiama `launcher.focus()` alla chiusura. Alla fine di `terminal()`,
+passa `launcher` a `taskbar.open()`. Alla fine di `terminal()`,
 sostituisci l'assegnazione a `frame.src` con:
 
 ```javascript
@@ -149,15 +149,15 @@ frame.src = url.href;
 Nel ramo finale che registra i click quando WinBox è disponibile, usa:
 
 ```javascript
-document.querySelector("#open-terminal").onclick = () => terminal();
+taskbar.bindLauncher(terminalLauncher, () => terminal());
 
 const notes = document.querySelector("#open-notes");
-notes.onclick = () => terminal({
+taskbar.bindLauncher(notes, () => terminal({
   catalog: new URL("./programmi/index.json", import.meta.url).href,
   program: "note",
   title: "Note VFS",
   launcher: notes,
-});
+}));
 ```
 
 Il parametro `pacfs=1` attiva il collegamento al desktop. `programs`
@@ -171,8 +171,10 @@ dal menu **Programs** di una finestra esistente.
 ## 4. Aprire una finestra indipendente
 
 Per aggiungere un'app senza Python, usa lo stesso schema del pulsante
-`launcher` e collega il click a una funzione separata. Questo handler
-monta un pannello DOM e gestisce il ciclo di vita della propria finestra:
+`launcher` e registralo con `taskbar.bindLauncher()`. La registrazione
+aggiunge l'icona e il nome al menu PacOS. Apri la finestra con
+`taskbar.open()` per ottenere il pulsante della finestra nella barra e
+ripristinare il focus quando viene selezionato:
 
 ```javascript
 let aboutWindow;
@@ -181,15 +183,16 @@ function openAbout(launcher) {
   if (aboutWindow) { aboutWindow.focus(); return; }
   const panel = document.createElement("section");
   panel.className = "settings";
+  panel.tabIndex = -1;
   const text = document.createElement("p");
   text.textContent = "Questo desktop usa pacfs per condividere i file.";
   panel.append(text);
 
-  aboutWindow = new WinBox({
-    ...windowOptions("Informazioni", panel, 420, 230),
+  aboutWindow = taskbar.open(windowOptions("Informazioni", panel, 420, 230), {
+    launcher,
+    focus() { panel.focus(); },
     onclose() {
       aboutWindow = null;
-      launcher.focus();
     },
   });
 }
@@ -200,7 +203,7 @@ stesso ramo di inizializzazione usato da **Terminale** e **Impostazioni**:
 
 ```javascript
 const about = document.querySelector("#open-about");
-about.onclick = () => openAbout(about);
+taskbar.bindLauncher(about, () => openAbout(about));
 ```
 
 Per una pagina web usa un iframe con un `title` descrittivo e passalo come

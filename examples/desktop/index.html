@@ -21,12 +21,68 @@
         <span class="app-icon settings-icon" aria-hidden="true"><span>⚙</span></span>
         <span class="app-name">Impostazioni</span>
       </button>
+      <button class="launcher" id="open-explorer" type="button">
+        <span class="app-icon explorer-icon" aria-hidden="true"><span></span></span>
+        <span class="app-name">Esplora file</span>
+      </button>
     </nav>
-    <footer class="desktop-bar">
-      <span class="desktop-name">pacfs</span>
+    <header class="desktop-bar">
+      <button id="pacos-menu-toggle" type="button" aria-expanded="false" aria-controls="pacos-menu">
+        <canvas width="48" height="48" aria-hidden="true"></canvas>PacOS
+      </button>
+      <nav id="pacos-menu" aria-label="Applicazioni PacOS" hidden></nav>
+      <div id="pacos-tasks" role="group" aria-label="Finestre aperte"></div>
       <span id="service-status" class="service-status" role="status" data-state="starting">Avvio VFS…</span>
-    </footer>
+      <time id="pacos-clock" aria-label="Ora locale"></time>
+    </header>
   </main>
+
+  <template id="explorer-template">
+    <section class="file-explorer" aria-label="Esplora file">
+      <div class="explorer-address">
+        <nav class="explorer-path" aria-label="Percorso corrente"></nav>
+        <button type="button" data-action="refresh">Aggiorna</button>
+        <select aria-label="Vista dei contenuti" data-action="view">
+          <option value="list">Elenco</option>
+          <option value="small">Icone piccole</option>
+          <option value="large">Icone grandi</option>
+        </select>
+      </div>
+      <div class="explorer-actions">
+        <button type="button" data-action="upload">Carica file</button>
+        <button type="button" data-action="folder">Carica cartelle</button>
+        <button type="button" data-action="download">Scarica</button>
+        <button type="button" data-action="properties">Proprietà</button>
+        <button type="button" data-action="preview">Anteprima</button>
+        <input type="file" multiple data-input="files" hidden>
+        <input type="file" webkitdirectory multiple data-input="folders" hidden>
+      </div>
+      <div class="explorer-body">
+        <nav class="explorer-tree" aria-label="Albero del VFS"></nav>
+        <section class="explorer-files" aria-label="Contenuto della cartella">
+          <label class="explorer-select"><input type="checkbox" data-action="select-all"> Seleziona tutto</label>
+          <ul class="explorer-entries" data-view="list"></ul>
+        </section>
+        <aside class="explorer-detail" aria-label="Dettagli" hidden>
+          <div class="explorer-detail-head"><h2></h2><button type="button" data-action="hide-detail" aria-label="Chiudi dettagli">×</button></div>
+          <div class="explorer-detail-body"></div>
+        </aside>
+      </div>
+      <div class="explorer-status" role="status" aria-live="polite"></div>
+      <div class="explorer-progress" hidden><span></span><progress aria-label="Avanzamento del trasferimento"></progress></div>
+      <dialog class="explorer-zip" aria-labelledby="explorer-zip-title">
+        <form method="dialog">
+          <h2 id="explorer-zip-title">Carica archivio ZIP</h2>
+          <p></p>
+          <div class="inline dialog-actions">
+            <button value="skip">Salta</button>
+            <button value="keep" autofocus>Carica ZIP</button>
+            <button value="extract" class="primary">Estrai</button>
+          </div>
+        </form>
+      </dialog>
+    </section>
+  </template>
 
   <template id="settings-template">
     <section class="settings" aria-label="Impostazioni desktop">
@@ -83,8 +139,8 @@
           <button class="primary" type="submit">Monta</button>
         </form>
         <form id="terminal-export-form" class="mount-form">
-          <h3>Accesso del terminale</h3>
-          <label>Radice esposta sotto <code>/virtual</code><input id="export-root" required spellcheck="false"></label>
+          <h3>Accesso delle applicazioni</h3>
+          <label>Radice VFS esposta<input id="export-root" required spellcheck="false"></label>
           <label class="check"><input id="export-readonly" type="checkbox"> Sola lettura</label>
           <button type="submit">Salva accesso</button>
         </form>

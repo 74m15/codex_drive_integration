@@ -79,6 +79,7 @@ export function serveBackend(backend, exportId) {
 export class Peer {
   #pending = new Map();
   #sequence = 0;
+  #closed = false;
 
   constructor(channel) {
     this.channel = channel;
@@ -107,6 +108,7 @@ export class Peer {
   };
 
   close = () => {
+    this.#closed = true;
     this.channel.removeEventListener("message", this.#receive);
     this.channel.removeEventListener("close", this.close);
     for (const call of this.#pending.values()) call.reject(new Error("RPC peer closed"));
@@ -114,6 +116,7 @@ export class Peer {
   };
 
   async exchangeJSON(payload) {
+    if (this.#closed) throw new Error("RPC peer closed");
     const request = JSON.parse(payload);
     const originalId = request.id;
     request.id = String(++this.#sequence);

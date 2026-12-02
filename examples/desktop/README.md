@@ -8,6 +8,7 @@ pagina padre. [PyTerm](https://github.com/74m15/pyscript-python-terminal) · [Wi
 
 - [Preparazione e avvio](#preparazione-e-avvio)
 - [Uso del desktop](#uso-del-desktop)
+- [Esplora file](#esplora-file)
 - [Configurazione del VFS](#configurazione-del-vfs)
 - [Google Drive e OneDrive](#google-drive-e-onedrive)
 - [Struttura dell'esempio](#struttura-dellesempio)
@@ -35,7 +36,7 @@ preferenze e i dati IndexedDB. Cambiare porta oppure passare da
 
 [prepare.py](prepare.py) scarica una revisione fissata di PyTerm e applica
 l'adattamento per il desktop alla copia generata in `dist/desktop/pyterm/`.
-Scarica inoltre WinBox, Tailwind e Lucide in `dist/desktop/vendor/`,
+Scarica inoltre WinBox, Tailwind, Lucide e zip.js in `dist/desktop/vendor/`,
 verificando i checksum dichiarati nello script. Puoi riusare un checkout
 locale pulito alla stessa revisione con
 `python -m examples.desktop.prepare --terminal-checkout /percorso/PyTerm`.
@@ -64,10 +65,14 @@ descrive requisiti e limiti delle due modalità.
 
 ## Uso del desktop
 
-Le icone **Terminale** e **Impostazioni** si aprono con un clic o un tocco.
-Restano fisse e seguono l'ordine verticale per colonna. Ogni clic su
-**Terminale** apre una nuova finestra numerata. **Impostazioni** porta in
-primo piano la propria finestra se è già aperta.
+Le icone **Terminale**, **Impostazioni** ed **Esplora file** si aprono con
+un clic o un tocco. Restano fisse e seguono l'ordine verticale per colonna.
+Le finestre possono coprire le icone e, se massimizzate, occupano tutta
+l'area sotto la barra superiore. Il pulsante **PacOS**, con la miniatura
+dell'insieme di Mandelbrot, apre il menu delle applicazioni. La barra
+mostra le finestre aperte e l'ora locale in formato 24 ore. Seleziona un
+pulsante per richiamare la finestra e riprendere a usarla. Ogni avvio di
+**Terminale** apre una nuova finestra numerata.
 
 ### Sfondo
 
@@ -110,6 +115,40 @@ Il codice può continuare a usare i percorsi interni di PyTerm, come
 del desktop. Dopo `os.chdir()` i percorsi relativi usano la directory
 scelta. Per vedere dove ti trovi usa `os.getcwd()`.
 
+## Esplora file
+
+Apri **Esplora file** dal desktop o dal menu **PacOS**. Espandi le cartelle
+nell'albero a sinistra e seleziona un percorso nell'albero o nella barra
+sopra i contenuti. La parte destra offre le viste **Elenco**, **Icone
+piccole** e **Icone grandi**, con icone di tipo Lucide e una generica per
+le estensioni sconosciute. **Aggiorna** rilegge la cartella e i rami
+espansi, anche dopo modifiche da PyTerm o da un altro client.
+
+Spunta gli elementi per selezionarli. **Proprietà** mostra nome,
+percorso, tipo e, quando disponibili, dimensione e versione. **Anteprima**
+apre immagini, audio e video riproducibili dal browser fino a 32 MiB e
+i primi 64 KiB di testo e codice. HTML e SVG si vedono come sorgente.
+
+- Apri una cartella di un mount scrivibile, per esempio `/documenti`.
+  **Carica file** accetta più file. **Carica cartelle** usa il selettore
+  del browser. Puoi anche trascinare più file e cartelle insieme sui
+  contenuti. Il trascinamento con supporto alle directory e il selettore
+  nativo includono le cartelle vuote. Il selettore HTML di ripiego ricava
+  la struttura dai file che il browser consegna.
+- Per ogni ZIP caricato scegli **Carica ZIP**, **Estrai** o **Salta**.
+  L'estrazione mantiene la struttura in una sottocartella con il nome
+  dell'archivio. Accetta fino a 20.000 voci e 4 GiB di dati decompressi.
+  I file esistenti vengono conservati e gli errori compaiono nel riepilogo.
+- **Scarica** salva direttamente un solo file. Una cartella o una
+  selezione multipla genera un unico ZIP. Con il selettore di salvataggio
+  compatibile il download viene scritto direttamente sul disco. Nei browser
+  che usano il download standard, il file o lo ZIP viene assemblato in
+  memoria prima di essere consegnato al browser.
+
+I trasferimenti passano a blocchi sul collegamento al VFS. La barra di
+avanzamento indica il file corrente e avanza via via che arrivano i blocchi.
+Le cartelle e i file completati prima di un errore restano disponibili.
+
 ## Configurazione del VFS
 
 Apri **Impostazioni → Servizio VFS**. All'avvio sono configurati `/work`
@@ -126,21 +165,23 @@ L'opzione **Sola lettura** vale per quel mount.
 | Cartella del PC | Cartella selezionata tramite il browser | I dati restano sul PC. Dopo il reload occorre selezionare di nuovo la cartella. |
 | Google Drive o OneDrive | ID cartella facoltativo e login SSO | I dati vivono presso il provider. Senza ID si monta la radice dell'utente. |
 
-Per limitare il terminale a un sottoalbero, imposta **Accesso del terminale**
-prima di aprire la finestra. Per esempio, con radice `/documenti`, il file
-del primo esempio si vede come `/virtual/prova.txt`. Con **Sola lettura**
-attivo, anche i mount scrivibili sono esposti al terminale in lettura.
+Per limitare i terminali ed Esplora file a un sottoalbero, imposta
+**Accesso delle applicazioni** prima di aprire la finestra. Per esempio,
+con radice `/documenti`, il file del primo esempio si vede come
+`/virtual/prova.txt` nel terminale e `/prova.txt` in Esplora file.
+**Sola lettura** limita entrambe le applicazioni alla lettura.
 Le modifiche all'accesso si applicano alle nuove connessioni. Per applicarle
 a una finestra aperta, chiudila e riaprila.
 
 Chiudere una finestra rilascia la sua connessione dati e il suo export.
-Arrestare il servizio chiude tutti i terminali e interrompe l'accesso ai
-mount. Puoi riavviare il VFS dalle impostazioni o aprendo un terminale.
+Arrestare il servizio chiude i terminali ed Esplora file e interrompe
+l'accesso ai mount. Puoi riavviare il VFS dalle impostazioni o aprendo
+un'applicazione che lo usa.
 Uno smontaggio può fallire con `EBUSY` se un'operazione o un file aperto
 usa il mount. La documentazione del servizio descrive la visibilità delle
 scritture e il commit alla chiusura del file. [Gestione del servizio](../../docs/servizio-vfs.md#gestione-del-servizio)
 
-Il desktop salva sfondo, mount configurati e accesso del terminale nelle
+Il desktop salva sfondo, mount configurati e accesso delle applicazioni nelle
 preferenze della stessa origine. Salva il nome del database IndexedDB,
 non i contenuti. Gli handle delle cartelle del PC durano nell'istanza
 corrente del desktop.
@@ -177,6 +218,9 @@ del desktop. [Guida SSO di PyTerm](https://github.com/74m15/pyscript-python-term
 | [index.html](index.html) | Icone, schede di configurazione e dialogo OAuth. |
 | [desktop.css](desktop.css) | Aspetto del desktop, griglia delle icone e stile delle finestre. |
 | [desktop.mjs](desktop.mjs) | Avvio del servizio, preferenze, mount, finestre e connessione con l'iframe. |
+| [taskbar.mjs](taskbar.mjs) | Menu PacOS, orologio, pulsanti delle finestre e ripristino del focus. |
+| [explorer.mjs](explorer.mjs) | Albero, viste, selezione, proprietà e anteprime. |
+| [explorer-transfers.mjs](explorer-transfers.mjs) | Trasferimenti a blocchi e gestione ZIP con zip.js. |
 | [terminal-bridge.mjs](terminal-bridge.mjs) | Richiede al desktop una porta dati e una porta SSO quando PyTerm avvia o riavvia Python. |
 | [auth.mjs](auth.mjs) e [auth-worker.mjs](auth-worker.mjs) | Sessione OAuth della pagina e accesso ai token da `pyterm.sso`. |
 | [prepare.py](prepare.py) | Prepara la copia integrata di PyTerm e gli asset di terze parti. |
