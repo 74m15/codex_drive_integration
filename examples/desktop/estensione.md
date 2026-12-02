@@ -128,16 +128,15 @@ function terminal({
   catalog,
   program,
   title = "Terminale",
-  launcher = document.querySelector("#open-terminal"),
+  launcher = terminalLauncher,
 } = {}) {
-  if (activeTerminal) { activeTerminal.box.focus(); return; }
   // Mantieni qui la creazione dell'iframe, di view e di WinBox.
 }
 ```
 
-Rimuovi l'assegnazione locale di `launcher` già presente nella funzione e
-passa `title` a `windowOptions()` come primo argomento. Alla fine di
-`terminal()`, sostituisci l'assegnazione a `frame.src` con:
+Usa `title + " " + number` come primo argomento di `windowOptions()` e
+chiama `launcher.focus()` alla chiusura. Alla fine di `terminal()`,
+sostituisci l'assegnazione a `frame.src` con:
 
 ```javascript
 const url = new URL("index.html", terminalURL);
@@ -166,10 +165,8 @@ indica l'elenco, mentre `program` indica quale voce avviare quando Python è
 pronto. PyTerm mostra quindi il prompt `note>` già collegato a
 `/virtual`.
 
-L'esempio gestisce una finestra PyTerm alla volta. Se è già aperta, un
-secondo clic la porta in primo piano. Per avviare Note VFS dall'icona,
-chiudi il terminale esistente e riaprilo con la nuova icona. In alternativa
-puoi lanciarlo dal menu **Programs** della finestra corrente.
+L'icona apre una nuova finestra PyTerm per Note VFS. Puoi anche lanciarlo
+dal menu **Programs** di una finestra esistente.
 
 ## 4. Aprire una finestra indipendente
 
@@ -224,8 +221,6 @@ origine con `mountProjection()`. Alla chiusura chiama
 all'app. La porta amministrativa rimane nella pagina padre.
 [Configurare gli export e i worker client](../../docs/servizio-vfs.md#creare-e-consegnare-un-export)
 
-Se vuoi aprire più terminali contemporaneamente, sostituisci
-`activeTerminal` con una raccolta indicizzata per `contentWindow`.
-Il listener delle richieste deve selezionare la finestra per mittente e
-origine. Ogni sessione deve conservare il proprio export e scollegarsi
-quando si chiude. [Bridge attuale di PyTerm](terminal-bridge.mjs)
+Il desktop registra ogni terminale per `contentWindow`. Il listener
+seleziona la finestra dal mittente, verifica l'origine e associa l'export
+alla sessione di quella finestra. [Bridge di PyTerm](terminal-bridge.mjs)

@@ -2,9 +2,9 @@
 
 Il desktop è un esempio di integrazione tra un VFS condiviso e un'applicazione
 in iframe. Una pagina principale avvia il worker VFS, gestisce le impostazioni
-e apre in WinBox il terminale PyTerm. Prima di mostrare il prompt, il worker
-Python del terminale proietta sotto `/virtual` l'export assegnato dalla pagina
-padre. [PyTerm](https://github.com/74m15/pyscript-python-terminal) · [WinBox](https://nextapps-de.github.io/winbox/)
+e apre le finestre PyTerm in WinBox. Prima di mostrare il prompt, il worker
+Python di ogni terminale proietta sotto `/virtual` l'export assegnato dalla
+pagina padre. [PyTerm](https://github.com/74m15/pyscript-python-terminal) · [WinBox](https://nextapps-de.github.io/winbox/)
 
 - [Preparazione e avvio](#preparazione-e-avvio)
 - [Uso del desktop](#uso-del-desktop)
@@ -65,8 +65,9 @@ descrive requisiti e limiti delle due modalità.
 ## Uso del desktop
 
 Le icone **Terminale** e **Impostazioni** si aprono con un clic o un tocco.
-Restano fisse e seguono l'ordine verticale per colonna. Se la finestra è
-già aperta, l'icona la porta in primo piano.
+Restano fisse e seguono l'ordine verticale per colonna. Ogni clic su
+**Terminale** apre una nuova finestra numerata. **Impostazioni** porta in
+primo piano la propria finestra se è già aperta.
 
 ### Sfondo
 
@@ -98,6 +99,10 @@ path.write_text("Ciao dal desktop", encoding="utf-8")
 path.read_text(encoding="utf-8")
 ```
 
+Apri un secondo terminale e leggi `prova.txt` dallo stesso percorso. Ogni
+finestra ha un interprete Python indipendente e accede al VFS condiviso
+tramite il proprio export.
+
 Il codice può continuare a usare i percorsi interni di PyTerm, come
 `/storage/browser`. I percorsi sotto `/virtual` passano invece al servizio
 del desktop. I programmi con nomi relativi usano la directory corrente
@@ -124,15 +129,15 @@ Per limitare il terminale a un sottoalbero, imposta **Accesso del terminale**
 prima di aprire la finestra. Per esempio, con radice `/documenti`, il file
 del primo esempio si vede come `/virtual/prova.txt`. Con **Sola lettura**
 attivo, anche i mount scrivibili sono esposti al terminale in lettura.
-Le modifiche all'accesso si applicano alla prossima connessione del
-terminale, al riavvio di Python o dopo aver chiuso e riaperto la finestra.
+Le modifiche all'accesso si applicano alle nuove connessioni. Per applicarle
+a una finestra aperta, chiudila e riaprila.
 
-Chiudere la finestra rilascia la connessione dati e il suo export.
-Arrestare il servizio chiude anche il terminale e interrompe l'accesso ai
-mount. Puoi riavviare il VFS dalle impostazioni o riaprendo Terminale. Uno smontaggio può fallire con
-`EBUSY` se un'operazione o un file aperto usa il mount. La documentazione
-del servizio descrive la visibilità delle scritture e il commit alla
-chiusura del file. [Gestione del servizio](../../docs/servizio-vfs.md#gestione-del-servizio)
+Chiudere una finestra rilascia la sua connessione dati e il suo export.
+Arrestare il servizio chiude tutti i terminali e interrompe l'accesso ai
+mount. Puoi riavviare il VFS dalle impostazioni o aprendo un terminale.
+Uno smontaggio può fallire con `EBUSY` se un'operazione o un file aperto
+usa il mount. La documentazione del servizio descrive la visibilità delle
+scritture e il commit alla chiusura del file. [Gestione del servizio](../../docs/servizio-vfs.md#gestione-del-servizio)
 
 Il desktop salva sfondo, mount configurati e accesso del terminale nelle
 preferenze della stessa origine. Salva il nome del database IndexedDB,
@@ -192,4 +197,4 @@ porta di amministrazione resta nella pagina padre. [Estendere il desktop](estens
 | Il selettore della cartella PC non si apre | Usa un browser che esponga `showDirectoryPicker()` su localhost o HTTPS. |
 | Google o Microsoft risultano non configurati | Controlla il relativo `client_id` in `examples/desktop/sso.json`. |
 | Il provider rifiuta il popup o il redirect | Controlla origine, URI registrata, autorizzazione ai popup e profilo d'isolamento. |
-| Il terminale vede ancora la radice precedente | Chiudi e riapri la finestra o riavvia Python per ottenere un nuovo export. |
+| Il terminale vede ancora la radice precedente | Apri una nuova finestra per ottenere un nuovo export. |

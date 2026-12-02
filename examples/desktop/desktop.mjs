@@ -63,7 +63,10 @@ function persist() {
 
 const desktop = document.querySelector("#desktop");
 const indicator = document.querySelector("#service-status");
-let admin, startup, settingsWindow, activeTerminal;
+const terminalLauncher = document.querySelector("#open-terminal");
+const terminals = new Map();
+let terminalNumber = 0;
+let admin, startup, settingsWindow;
 let state = "starting";
 let detail = "";
 let busy = false;
@@ -196,18 +199,24 @@ async function startService() {
 async function release(session) {
   if (!session) return;
   session.auth?.close();
+  session.connection?.port.close();
   await session.client.request("revoke", {name: session.exportName}).catch(() => {});
-  await session.client.disconnect(session.connection.id).catch(() => {});
+  if (session.connection) await session.client.disconnect(session.connection.id).catch(() => {});
 }
 
 async function stopService() {
   const client = admin;
   if (!client) return;
-  activeTerminal?.box.close();
-  await client.stop();
-  admin = null;
-  showState("stopped");
-  await renderMounts();
+  terminalLauncher.disabled = true;
+  try {
+    for (const {box} of terminals.values()) box.close();
+    await client.stop();
+    admin = null;
+    showState("stopped");
+    await renderMounts();
+  } finally {
+    terminalLauncher.disabled = false;
+  }
 }
 
 async function renderMounts() {
@@ -414,7 +423,7 @@ function configureVFS(panel) {
       preferences.exportRoot = absolute(root.value);
       preferences.exportReadOnly = readonly.checked;
       persist();
-      feedback(feedbackNode, activeTerminal ? "L’accesso verrà applicato al prossimo avvio del terminale." : "Accesso salvato.");
+      feedback(feedbackNode, terminals.size ? "L’accesso verrà applicato alle prossime connessioni." : "Accesso salvato.");
     } catch (error) { feedback(feedbackNode, error.message, true); }
   };
   showState(state, detail);
@@ -453,25 +462,36 @@ function settings() {
 }
 
 function terminal() {
-  if (activeTerminal) { activeTerminal.box.focus(); return; }
-  const launcher = document.querySelector("#open-terminal");
-  const frame = Object.assign(document.createElement("iframe"), {title: "Terminale PyTerm", className: "terminal-frame"});
-  const view = {frame, generation: 0, session: null};
-  view.box = new WinBox({...windowOptions("Terminale", frame, 1000, 660), onclose() {
-    activeTerminal = null;
+  const number = ++terminalNumber;
+  const frame = Object.assign(document.createElement("iframe"), {
+    title: "Terminale PyTerm " + number, className: "terminal-frame",
+  });
+  const options = windowOptions("Terminale " + number, frame, 1000, 660);
+  // Keep the launcher reachable, including when a terminal is maximized.
+  const left = Math.ceil(terminalLauncher.getBoundingClientRect().right) + 8;
+  const availableWidth = innerWidth - left - options.right;
+  const width = Math.min(options.width, availableWidth);
+  const x = left + Math.floor((availableWidth - width) / 2);
+  const y = Math.max(options.top, Math.floor((innerHeight - options.bottom - options.height) / 2)) +
+    24 * (terminals.size % 4);
+  const height = Math.min(options.height, innerHeight - y - options.bottom);
+  let source;
+  const view = {generation: 0, session: null};
+  view.box = new WinBox({...options, left, width, x, y, height, onclose() {
+    terminals.delete(source);
     view.generation++;
     void release(view.session);
     view.session = null;
-    launcher.focus();
+    terminalLauncher.focus();
   }});
-  activeTerminal = view;
+  source = frame.contentWindow;
+  terminals.set(source, view);
   frame.src = new URL("index.html?pacfs=1", terminalURL).href;
 }
 
 addEventListener("message", async ({source, origin, data}) => {
-  const view = activeTerminal;
-  if (!view || source !== view.frame.contentWindow || origin !== location.origin ||
-      typeof data?.requestId !== "string") return;
+  const view = terminals.get(source);
+  if (!view || origin !== location.origin || typeof data?.requestId !== "string") return;
   const {type, requestId} = data;
   if (type === "pacfs:terminal-disconnect" && view.requestId === requestId) {
     view.generation++;
@@ -483,34 +503,34 @@ addEventListener("message", async ({source, origin, data}) => {
   if (type !== "pacfs:terminal-connect") return;
   view.requestId = requestId;
   const generation = ++view.generation;
+  const current = () => terminals.get(source) === view && generation === view.generation;
   const previous = view.session;
   view.session = null;
   await release(previous);
-  let client, exportName, connection, session;
+  if (!current()) return;
+  let session;
   try {
-    client = await startService();
-    exportName = "terminal:" + crypto.randomUUID();
+    const client = await startService();
+    if (!current()) return;
+    const exportName = "terminal:" + crypto.randomUUID();
+    session = {client, exportName};
     await client.request("create_export", {name: exportName,
       root: preferences.exportRoot, read_only: preferences.exportReadOnly});
-    connection = await client.connect(exportName);
-    if (activeTerminal !== view || generation !== view.generation) {
-      connection.port.close();
-      await release({client, connection, exportName});
-      return;
-    }
+    if (!current()) return;
+    const connection = await client.connect(exportName);
+    session.connection = connection;
+    if (!current()) return;
     const sso = new MessageChannel();
-    session = {client, exportName, connection, auth: auth.accept(sso.port1)};
-    view.session = session;
+    session.auth = auth.accept(sso.port1);
     source.postMessage({type: "pacfs:terminal-ready", requestId, port: connection.port,
       authPort: sso.port2, wheelURL, pyodideURL}, origin, [connection.port, sso.port2]);
+    view.session = session;
   } catch (error) {
-    if (connection) connection.port.close();
-    if (view.session === session) view.session = null;
-    if (connection && exportName) await release(session ?? {client, connection, exportName});
-    else if (exportName) await client.request("revoke", {name: exportName}).catch(() => {});
-    if (activeTerminal === view && generation === view.generation) {
+    if (current()) {
       source.postMessage({type: "pacfs:terminal-ready", requestId, error: error.message}, origin);
     }
+  } finally {
+    if (view.session !== session) await release(session);
   }
 });
 
@@ -520,6 +540,6 @@ if (typeof WinBox !== "function") {
   indicator.textContent = "Prepara gli asset del desktop per avviarlo.";
 } else {
   document.querySelector("#open-settings").onclick = settings;
-  document.querySelector("#open-terminal").onclick = terminal;
+  terminalLauncher.onclick = terminal;
   void startService().catch(() => {});
 }
