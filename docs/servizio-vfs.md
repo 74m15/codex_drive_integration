@@ -209,7 +209,16 @@ risultare inadatto anche in un browser che supporta JSPI.
 La copertura comune comprende lettura e scrittura con `open`, accesso
 tramite `pathlib`, posizione e seek, `stat`, elenco directory,
 `mkdir`, `rmdir`, rimozione file, rinomina, `shutil.copyfile` e
-`shutil.copy`. In modalità Python, per una destinazione proiettata
+`shutil.copy`. `os.chdir`, `os.getcwd` e `os.getcwdb` consentono di
+navigare anche sotto il mount e di usare percorsi relativi.
+
+In modalità Python, la directory corrente della proiezione è mantenuta
+per percorso e per interprete. `..` può riportare al filesystem del
+runtime. Chiudendo la proiezione che contiene la directory corrente si
+torna alla directory nativa. Il codice C o Wasm che accede direttamente
+al filesystem continua a vedere la directory corrente nativa.
+
+In modalità Python, per una destinazione proiettata
 `shutil.copy` trasferisce i byte e convalida i percorsi senza applicare i
 bit di permesso della sorgente. `os.stat` espone tipo e dimensione.
 Timestamp, permessi e inode sono metadati sintetici. La modalità Python

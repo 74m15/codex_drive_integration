@@ -14,6 +14,7 @@ from .service.files import file_mode
 
 _projections = {}
 _original = {}
+_virtual_cwd = None
 
 
 def _request(peer, method, params):
@@ -134,31 +135,64 @@ class Projection:
         return _request(self.peer, operation, params)
 
     def close(self):
+        global _virtual_cwd
+        if _projections.get(self.path) is not self:
+            return
         if self.handles:
             raise OSError(errno.EBUSY, "Projection has open files")
-        _projections.pop(self.path, None)
+        if _virtual_cwd is not None and _dispatch(_virtual_cwd)[0] is self:
+            _virtual_cwd = None
+        del _projections[self.path]
         if not _projections:
             for (module, attribute), original in _original.items():
                 setattr(module, attribute, original)
             _original.clear()
 
 
-def _dispatch(path):
+def _dispatch(path, *, dir_fd=None):
     if not isinstance(path, (str, bytes, os.PathLike)):
-        return None, None
-    absolute = os.path.abspath(os.fsdecode(path))
+        return None, path
+    path = os.fspath(path)
+    text = os.fsdecode(path)
+    if not text or (dir_fd is not None and not os.path.isabs(text)):
+        return None, path
+    absolute = os.path.abspath(text)
     for root in sorted(_projections, key=len, reverse=True):
         if absolute == root or absolute.startswith(root + "/"):
             return _projections[root], absolute[len(root):] or "/"
-    return None, None
+    if _virtual_cwd is not None and not os.path.isabs(text):
+        # A relative path that leaves the projection must reach the native
+        # operation as an absolute path, since the native cwd is independent.
+        path = os.fsencode(absolute) if isinstance(path, bytes) else absolute
+    return None, path
+
+
+def _chdir(path):
+    global _virtual_cwd
+    projection, resolved = _dispatch(path)
+    if projection is None:
+        _original[os, "chdir"](resolved)
+        _virtual_cwd = None
+        return
+    if projection.call("stat", path=resolved)["kind"] != "directory":
+        raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), path)
+    _virtual_cwd = projection.path + resolved.rstrip("/")
+
+
+def _getcwd():
+    return _virtual_cwd if _virtual_cwd is not None else _original[os, "getcwd"]()
+
+
+def _getcwdb():
+    return os.fsencode(_virtual_cwd) if _virtual_cwd is not None else _original[os, "getcwdb"]()
 
 
 def _open(module):
     def open_file(file, mode="r", buffering=-1, encoding=None, errors=None, newline=None,
                   closefd=True, opener=None):
-        projection, relative = _dispatch(file)
+        projection, resolved = _dispatch(file)
         if not projection:
-            return _original[module, "open"](file, mode, buffering, encoding, errors, newline, closefd, opener)
+            return _original[module, "open"](resolved, mode, buffering, encoding, errors, newline, closefd, opener)
         if not closefd or opener is not None:
             raise ValueError("A projected file uses the service opener")
         flags = file_mode(mode)
@@ -167,7 +201,7 @@ def _open(module):
             raise ValueError("Text parameters require a text mode")
         if buffering == 0 and not binary:
             raise ValueError("Unbuffered streams must be binary")
-        raw = ProjectedFile(projection, relative, mode)
+        raw = ProjectedFile(projection, resolved, mode)
         if buffering == 0:
             return raw
         size = buffering if buffering > 1 else io.DEFAULT_BUFFER_SIZE
@@ -236,34 +270,41 @@ class _Scandir:
 
 def _os_path(method):
     def call(path=".", *args, **kwargs):
-        projection, relative = _dispatch(path)
+        if _virtual_cwd is not None and path is None and method in ("listdir", "scandir"):
+            path = "."
+        dir_fd = kwargs.get("dir_fd")
+        projection, resolved = _dispatch(path, dir_fd=dir_fd)
         if not projection:
-            return _original[os, method](path, *args, **kwargs)
-        if kwargs.get("dir_fd") is not None:
+            return _original[os, method](resolved, *args, **kwargs)
+        if dir_fd is not None:
             raise NotImplementedError("Projected paths do not support dir_fd")
         if method in ("stat", "lstat"):
-            return _stat(projection, relative, projection.call("stat", path=relative))
+            return _stat(projection, resolved, projection.call("stat", path=resolved))
         if method in ("listdir", "scandir"):
-            items = projection.call("list", path=relative)
+            items = projection.call("list", path=resolved)
+            path = os.fspath(path)
+            names = [item["name"] for item in items]
+            if isinstance(path, bytes):
+                names = [os.fsencode(name) for name in names]
             if method == "listdir":
-                return [item["name"] for item in items]
-            return _Scandir(_DirEntry(item["name"], os.path.join(path, item["name"]), item) for item in items)
+                return names
+            return _Scandir(_DirEntry(name, os.path.join(path, name), item) for name, item in zip(names, items))
         if method == "mkdir":
-            return projection.call("mkdir", path=relative)
-        item = projection.call("stat", path=relative)
+            return projection.call("mkdir", path=resolved)
+        item = projection.call("stat", path=resolved)
         if method == "rmdir" and item["kind"] != "directory":
             raise NotADirectoryError(path)
         if method != "rmdir" and item["kind"] == "directory":
             raise IsADirectoryError(path)
-        return projection.call("remove", path=relative)
+        return projection.call("remove", path=resolved)
     return call
 
 
 def _rename(source, target, *, src_dir_fd=None, dst_dir_fd=None):
-    origin, old = _dispatch(source)
-    destination, new = _dispatch(target)
+    origin, old = _dispatch(source, dir_fd=src_dir_fd)
+    destination, new = _dispatch(target, dir_fd=dst_dir_fd)
     if origin is None and destination is None:
-        return _original[os, "rename"](source, target, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
+        return _original[os, "rename"](old, new, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
     if origin is not destination:
         raise OSError(errno.EXDEV, "Cannot rename across projections")
     if src_dir_fd is not None or dst_dir_fd is not None:
@@ -273,13 +314,13 @@ def _rename(source, target, *, src_dir_fd=None, dst_dir_fd=None):
 
 
 def _copymode(src, dst, *, follow_symlinks=True):
-    projection, relative = _dispatch(dst)
+    projection, resolved = _dispatch(dst)
     if projection is None:
-        return _original[shutil, "copymode"](src, dst, follow_symlinks=follow_symlinks)
+        return _original[shutil, "copymode"](src, resolved, follow_symlinks=follow_symlinks)
     # The VFS exposes synthetic modes. Validate the operands without calling
     # native chmod on a path that only exists in the projection.
     os.stat(src, follow_symlinks=follow_symlinks)
-    projection.call("stat", path=relative)
+    projection.call("stat", path=resolved)
 
 
 def mount_python(peer, path):
@@ -296,6 +337,9 @@ def mount_python(peer, path):
         wrappers = {(module, "open"): _open(module) for module in (builtins, io)}
         wrappers.update({(os, name): _os_path(name) for name in
                          ("stat", "lstat", "listdir", "scandir", "mkdir", "rmdir", "unlink", "remove")})
+        wrappers[os, "chdir"] = _chdir
+        wrappers[os, "getcwd"] = _getcwd
+        wrappers[os, "getcwdb"] = _getcwdb
         wrappers[os, "rename"] = _rename
         wrappers[shutil, "copymode"] = _copymode
         for (module, attribute), wrapper in wrappers.items():

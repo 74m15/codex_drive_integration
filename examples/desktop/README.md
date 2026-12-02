@@ -92,22 +92,23 @@ Per provare l'accesso al VFS, apri **Terminale** e scrivi un file sul mount
 IndexedDB predefinito.
 
 ```python
+import os
 from pathlib import Path
 
-path = Path("/virtual/documenti/prova.txt")
+os.chdir("/virtual/documenti")
+path = Path("prova.txt")
 path.write_text("Ciao dal desktop", encoding="utf-8")
 path.read_text(encoding="utf-8")
 ```
 
-Apri un secondo terminale e leggi `prova.txt` dallo stesso percorso. Ogni
-finestra ha un interprete Python indipendente e accede al VFS condiviso
-tramite il proprio export.
+Apri un secondo terminale e leggi `/virtual/documenti/prova.txt`. Ogni
+finestra ha il proprio interprete e la propria directory corrente. Le
+finestre accedono al VFS condiviso tramite i rispettivi export.
 
 Il codice può continuare a usare i percorsi interni di PyTerm, come
 `/storage/browser`. I percorsi sotto `/virtual` passano invece al servizio
-del desktop. I programmi con nomi relativi usano la directory corrente
-del runtime Python. Per scrivere nel VFS senza ambiguità usa un percorso
-assoluto sotto `/virtual`.
+del desktop. Dopo `os.chdir()` i percorsi relativi usano la directory
+scelta. Per vedere dove ti trovi usa `os.getcwd()`.
 
 ## Configurazione del VFS
 
