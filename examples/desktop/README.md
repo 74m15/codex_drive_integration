@@ -45,6 +45,7 @@ Lo stesso comando costruisce e verifica la wheel di `pacfs` in `dist/`.
 Il desktop ne legge il nome da `dist/desktop/build.json`. Tieni le
 personalizzazioni in `examples/desktop/`, perché la preparazione può
 riscrivere i file generati.
+Genera anche l'archivio eseguibile `dist/desktop/vfs-speed.zip`.
 
 | Query della pagina desktop | Uso |
 | --- | --- |
@@ -183,6 +184,36 @@ dell'arresto del servizio VFS dalle impostazioni. Se il browser o il
 worker viene terminato forzatamente, un backend persistente può conservare
 la cartella temporanea.
 
+### VFS Speed in PyTerm
+
+La versione Python esegue lo stesso carico sui percorsi proiettati
+`/virtual/work` e `/virtual/documenti`, usando le API standard di Python.
+Il cruscotto VT100 mostra percentuali e medie per ramo in un buffer
+alternativo, poi stampa il riepilogo nel terminale. **Stop** o **Ctrl+C**
+interrompono il test e fanno partire la pulizia.
+
+Dopo aver preparato gli asset, scarica lo ZIP nel filesystem del terminale.
+Il percorso è relativo al worker PyTerm e funziona anche se PacOS è servito
+da un sottopercorso.
+
+```python
+from js import URL, location
+from pathlib import Path
+from pyodide.http import pyfetch
+
+response = await pyfetch(URL.new("../vfs-speed.zip", location.href).href)
+response.raise_for_status()
+Path("/tmp/vfs-speed.zip").write_bytes(await response.bytes())
+run("/tmp/vfs-speed.zip")
+```
+
+Il valore predefinito è 20 ripetizioni per ramo. Puoi scegliere qualunque
+intero positivo con `--iterations` o `-n`.
+
+```python
+run("/tmp/vfs-speed.zip", "--iterations", "50")
+```
+
 ## Configurazione del VFS
 
 Apri **Impostazioni → Servizio VFS**. All'avvio sono configurati `/work`
@@ -264,6 +295,7 @@ del desktop. [Guida SSO di PyTerm](https://github.com/74m15/pyscript-python-term
 | [explorer-transfers.mjs](explorer-transfers.mjs) | Trasferimenti a blocchi e gestione ZIP con zip.js. |
 | [speed-dashboard.mjs](speed-dashboard.mjs) | Controlli e cruscotti di VFS Speed. |
 | [speed-benchmark.mjs](speed-benchmark.mjs) | Carichi di prova, misure e pulizia dei campioni nel VFS. |
+| [vfs_speed.py](vfs_speed.py) | Benchmark VT100 di PyTerm sulla proiezione `/virtual`. |
 | [terminal-bridge.mjs](terminal-bridge.mjs) | Richiede al desktop una porta dati e una porta SSO quando PyTerm avvia o riavvia Python. |
 | [auth.mjs](auth.mjs) e [auth-worker.mjs](auth-worker.mjs) | Sessione OAuth della pagina e accesso ai token da `pyterm.sso`. |
 | [prepare.py](prepare.py) | Prepara la copia integrata di PyTerm e gli asset di terze parti. |

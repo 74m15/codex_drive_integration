@@ -9,7 +9,7 @@ import subprocess
 import sys
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from urllib.request import urlopen
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 
 HERE = Path(__file__).resolve().parent
@@ -95,7 +95,40 @@ def adapt_terminal(directory):
       self.postMessage({type:'pacfs:projection-mode', mode: projection.mode});
     }
     const ns = py.toPy({});""")
+    text = replace_once(text, "const host = {", """let cooperativeInterrupt = false;
+const host = {
+  set_cooperative_interrupt(enabled) {
+    const previous = cooperativeInterrupt;
+    cooperativeInterrupt = Boolean(enabled);
+    if (!cooperativeInterrupt) {
+      pendingInterrupt = false;
+      if (interruptBuf) interruptBuf[0] = 0;
+    }
+    return previous;
+  },""")
+    text = replace_once(text, "      if (api) { try { api.interrupt(); } catch {} }",
+                        "      if (api && !cooperativeInterrupt) { try { api.interrupt(); } catch {} }")
     worker.write_text(text)
+
+    repl = directory / "repl.py"
+    repl.write_text(replace_once(repl.read_text(), '''        with open(p, encoding="utf-8") as fh:
+            code = _compile(p, fh.read())
+        ns, argv, paths = _fresh_ns(p), [p, *args], _file_paths(p)''', '''        script = p
+        zipped = p.lower().endswith(".zip")
+        if zipped:
+            script = p + "/__main__.py"
+            with zipfile.ZipFile(p) as archive:
+                try:
+                    source = archive.read("__main__.py").decode("utf-8-sig")
+                except KeyError:
+                    raise ValueError(f"{p} does not contain __main__.py") from None
+        else:
+            with open(p, encoding="utf-8") as fh:
+                source = fh.read()
+        code = _compile(script, source)
+        ns, argv, paths = _fresh_ns(script), [p, *args], _file_paths(p)
+        if zipped:
+            paths.insert(0, p)'''))
     shutil.copyfile(HERE / "terminal-bridge.mjs", directory / "pacfs-bridge.mjs")
     shutil.copyfile(HERE / "sso.json", directory / "sso.json")
 
@@ -159,9 +192,13 @@ def prepare(output, checkout=None):
             (vendor / filename).write_bytes(data)
 
         wheel = build_wheel(staging)
+        benchmark = staging / "vfs-speed.zip"
+        with ZipFile(benchmark, "w", compression=ZIP_DEFLATED) as archive:
+            archive.write(HERE / "vfs_speed.py", "__main__.py")
         shutil.copytree(target, output / "pyterm", dirs_exist_ok=True)
         shutil.copytree(vendor, output / "vendor", dirs_exist_ok=True)
         publish_file(output.parent / wheel.name, wheel.read_bytes())
+        publish_file(output / benchmark.name, benchmark.read_bytes())
         publish_file(output / "build.json", (json.dumps({"wheel": "../" + wheel.name}) + "\n").encode())
         return wheel.name
 
@@ -174,6 +211,7 @@ def main():
     wheel = prepare(output, args.terminal_checkout)
     print(f"PyTerm {TERMINAL_REF[:7]} ready in {output.relative_to(PROJECT)}")
     print(f"pacfs wheel ready in dist/{wheel}")
+    print("VFS Speed for PyTerm ready in dist/desktop/vfs-speed.zip")
 
 
 if __name__ == "__main__":
