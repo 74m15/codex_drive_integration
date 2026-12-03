@@ -25,6 +25,10 @@
         <span class="app-icon explorer-icon" aria-hidden="true"><span></span></span>
         <span class="app-name">Esplora file</span>
       </button>
+      <button class="launcher" id="open-speed" type="button">
+        <span class="app-icon speed-icon" aria-hidden="true"><span></span></span>
+        <span class="app-name">VFS Speed</span>
+      </button>
     </nav>
     <header class="desktop-bar">
       <button id="pacos-menu-toggle" type="button" aria-expanded="false" aria-controls="pacos-menu">
@@ -81,6 +85,44 @@
           </div>
         </form>
       </dialog>
+    </section>
+  </template>
+
+  <template id="speed-template">
+    <section class="speed-dashboard" aria-label="VFS Speed">
+      <div class="speed-controls">
+        <label>Ripetizioni per ramo <select data-speed-repetitions></select></label>
+        <div class="inline">
+          <button type="button" class="primary" data-speed-start>Start</button>
+          <button type="button" data-speed-stop disabled>Stop</button>
+        </div>
+      </div>
+      <p class="speed-sizes">Dimensioni dei file <span data-speed-sizes></span></p>
+      <div class="speed-overall" data-speed-overall>
+        <div class="speed-heading"><h2>Avanzamento totale</h2><output data-speed-percent aria-live="off"></output></div>
+        <progress aria-label="Avanzamento totale"></progress>
+        <p data-speed-status role="status" tabindex="-1"></p>
+      </div>
+      <div class="speed-branches">
+        <article class="speed-branch" data-speed-branch="/work">
+          <div class="speed-heading"><h2>/work</h2><output data-speed-percent aria-live="off"></output></div>
+          <progress aria-label="Avanzamento /work"></progress>
+          <dl class="speed-rates">
+            <div><dt>Letture/s</dt><dd data-speed-rate="reads">0</dd></div>
+            <div><dt>Scritture/s</dt><dd data-speed-rate="writes">0</dd></div>
+            <div><dt>Operazioni/s</dt><dd data-speed-rate="operations">0</dd></div>
+          </dl>
+        </article>
+        <article class="speed-branch" data-speed-branch="/documenti">
+          <div class="speed-heading"><h2>/documenti</h2><output data-speed-percent aria-live="off"></output></div>
+          <progress aria-label="Avanzamento /documenti"></progress>
+          <dl class="speed-rates">
+            <div><dt>Letture/s</dt><dd data-speed-rate="reads">0</dd></div>
+            <div><dt>Scritture/s</dt><dd data-speed-rate="writes">0</dd></div>
+            <div><dt>Operazioni/s</dt><dd data-speed-rate="operations">0</dd></div>
+          </dl>
+        </article>
+      </div>
     </section>
   </template>
 

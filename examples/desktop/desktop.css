@@ -70,6 +70,10 @@ button:disabled { opacity: .5; cursor: default; }
 .explorer-icon { background: linear-gradient(150deg, #f8c369, #a86826); }
 .explorer-icon > span { position: relative; width: 61%; height: 45%; border-radius: 2px 3px 4px 4px; background: #ffe4ad; box-shadow: 0 2px 0 #80562b66; }
 .explorer-icon > span::before { content: ""; position: absolute; inset: -23% 46% 65% 0; border-radius: 3px 3px 0 0; background: inherit; }
+.speed-icon { background: linear-gradient(150deg, #28776b, #142f40); color: #b9f1dc; }
+.speed-icon > span { position: relative; width: 65%; aspect-ratio: 1.16; border: 2px solid currentColor; border-bottom-color: transparent; border-radius: 50%; }
+.speed-icon > span::before { content: ""; position: absolute; width: 39%; height: 2px; left: 49%; top: 63%; border-radius: 2px; background: currentColor; transform: rotate(-48deg); transform-origin: left center; }
+.speed-icon > span::after { content: ""; position: absolute; width: 14%; aspect-ratio: 1; left: 43%; top: 57%; border-radius: 50%; background: currentColor; }
 .app-name { font-size: clamp(.72rem, 1.5vw, .93rem); font-weight: 650; }
 .desktop-bar {
   position: fixed;
@@ -225,3 +229,25 @@ dialog p { overflow-wrap: anywhere; }
   .explorer-entries[data-view="list"] .explorer-entry { grid-template-columns: auto minmax(0, 1fr); }
   .explorer-entries .entry-size { display: none; }
 }
+
+.speed-dashboard { height: 100%; padding: clamp(12px, 2.7vw, 22px); overflow: auto; }
+.speed-controls { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .75rem; }
+.speed-controls label { display: grid; gap: .35rem; font-size: .83rem; color: var(--muted); }
+.speed-controls button, .speed-controls select { border: 1px solid var(--line); border-radius: 6px; background: #253347; padding: .36rem .7rem; color: #eef4fa; }
+.speed-controls .primary { background: #245853; border-color: #68a196; }
+.speed-controls button:hover:not(:disabled) { border-color: var(--accent); }
+.speed-sizes { display: flex; flex-wrap: wrap; gap: .3rem .6rem; color: var(--muted); font-size: .82rem; margin: .85rem 0; }
+.speed-sizes span { color: #dce9f5; font-variant-numeric: tabular-nums; }
+.speed-overall, .speed-branch { min-width: 0; padding: .75rem; background: #172433; border: 1px solid var(--line); border-radius: 9px; }
+.speed-heading { display: flex; align-items: baseline; justify-content: space-between; gap: .25rem .7rem; }
+.speed-heading h2 { margin: 0; font-size: .92rem; font-weight: 650; }
+.speed-heading output { color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.speed-dashboard progress { display: block; width: 100%; margin-top: .5rem; height: .6rem; accent-color: #88d9c8; }
+.speed-overall p { margin: .65rem 0 0; color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
+.speed-overall [data-error="true"] { color: #ffc0b7; }
+.speed-branches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr)); gap: .65rem; margin-top: .7rem; }
+.speed-branch[data-speed-branch="/documenti"] progress { accent-color: #efc682; }
+.speed-branch[data-speed-branch="/documenti"] output { color: #efc682; }
+.speed-rates { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; margin: .75rem 0 0; }
+.speed-rates dt { color: var(--muted); font-size: .72rem; overflow-wrap: anywhere; }
+.speed-rates dd { color: #eff8ff; margin: .18rem 0 0; font-size: 1.1rem; font-weight: 650; font-variant-numeric: tabular-nums; }

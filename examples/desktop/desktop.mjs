@@ -2,6 +2,8 @@ import {defaultPyodideURL, VFSAdminClient} from "../../pacfs/browser/service.mjs
 import {Peer} from "../../pacfs/browser/rpc.mjs";
 import {desktopAuth} from "./auth.mjs";
 import {desktopTaskbar} from "./taskbar.mjs";
+import {benchmarkVFS} from "./speed-benchmark.mjs";
+import {speedDashboard} from "./speed-dashboard.mjs";
 
 const params = new URLSearchParams(location.search);
 let wheelURL;
@@ -67,10 +69,11 @@ const indicator = document.querySelector("#service-status");
 const terminalLauncher = document.querySelector("#open-terminal");
 const settingsLauncher = document.querySelector("#open-settings");
 const explorerLauncher = document.querySelector("#open-explorer");
+const speedLauncher = document.querySelector("#open-speed");
 const taskbar = desktopTaskbar();
 const terminals = new Map();
 let terminalNumber = 0;
-let admin, startup, settingsWindow, explorerWindow;
+let admin, startup, settingsWindow, explorerWindow, speedWindow, speedRun;
 let state = "starting";
 let detail = "";
 let busy = false;
@@ -137,7 +140,7 @@ function updateControls() {
   panel.querySelector("#vfs-start").disabled = busy || state === "starting" || state === "ready";
   panel.querySelector("#vfs-stop").disabled = busy || state !== "ready";
   for (const button of panel.querySelectorAll("#vfs-mount-form button, #vfs-mounts button")) {
-    button.disabled = busy || state !== "ready";
+    button.disabled = busy || Boolean(speedRun) || state !== "ready";
   }
 }
 
@@ -213,7 +216,11 @@ async function stopService() {
   if (!client) return;
   terminalLauncher.disabled = true;
   explorerLauncher.disabled = true;
+  speedLauncher.disabled = true;
   try {
+    speedWindow?.ui.stop();
+    await speedRun;
+    speedWindow?.box.close();
     for (const {box} of terminals.values()) box.close();
     explorerWindow?.box.close();
     await client.stop();
@@ -223,6 +230,7 @@ async function stopService() {
   } finally {
     terminalLauncher.disabled = false;
     explorerLauncher.disabled = false;
+    speedLauncher.disabled = false;
   }
 }
 
@@ -450,7 +458,7 @@ function configureVFS(panel) {
       preferences.exportRoot = absolute(root.value);
       preferences.exportReadOnly = readonly.checked;
       persist();
-      feedback(feedbackNode, terminals.size || explorerWindow ?
+      feedback(feedbackNode, terminals.size || explorerWindow || speedRun ?
         "L’accesso verrà applicato alle prossime connessioni." : "Accesso salvato.");
     } catch (error) { feedback(feedbackNode, error.message, true); }
   };
@@ -566,6 +574,60 @@ function explorer(fileExplorer) {
   })();
 }
 
+async function runSpeed(metrics, signal) {
+  if (speedRun) throw new Error("Attendi la pulizia del test precedente.");
+  if (busy || speedLauncher.disabled) throw new Error("Attendi la conclusione della configurazione del VFS.");
+  if (preferences.exportRoot !== "/" || preferences.exportReadOnly) {
+    throw new Error("VFS Speed richiede la radice / in lettura e scrittura in Impostazioni → Servizio VFS → Accesso delle applicazioni.");
+  }
+  speedRun = (async () => {
+    let session, peer;
+    try {
+      const client = await startService();
+      signal.throwIfAborted();
+      const exportName = "speed:" + crypto.randomUUID();
+      session = {client, exportName};
+      await client.request("create_export", {name: exportName, root: "/"});
+      signal.throwIfAborted();
+      session.connection = await client.connect(exportName);
+      peer = new Peer(session.connection.port);
+      return await benchmarkVFS(peer, metrics, signal);
+    } catch (error) {
+      if (error === signal.reason) return "Interrotto durante la preparazione.";
+      throw error;
+    } finally {
+      peer?.close();
+      await release(session);
+    }
+  })();
+  updateControls();
+  try { return await speedRun; }
+  finally {
+    speedRun = null;
+    updateControls();
+  }
+}
+
+function speed() {
+  if (speedWindow) {
+    if (speedWindow.box.min) speedWindow.box.restore();
+    speedWindow.box.focus();
+    speedWindow.ui.focus();
+    return;
+  }
+  const panel = document.querySelector("#speed-template").content.firstElementChild.cloneNode(true);
+  const ui = speedDashboard(panel, runSpeed);
+  const box = taskbar.open(windowOptions("VFS Speed", panel, 650, 435), {
+    launcher: speedLauncher, focus: ui.focus,
+    onclose() {
+      ui.close();
+      speedWindow = null;
+    },
+  });
+  speedWindow = {ui, box};
+  ui.focus();
+}
+
 addEventListener("message", async ({source, origin, data}) => {
   const view = terminals.get(source);
   if (!view || origin !== location.origin || typeof data?.requestId !== "string") return;
@@ -623,5 +685,6 @@ if (typeof WinBox !== "function") {
       alert("Impossibile aprire Esplora file. Verifica gli asset del desktop. " + error.message);
     });
   });
+  taskbar.bindLauncher(speedLauncher, speed);
   void startService().catch(() => {});
 }

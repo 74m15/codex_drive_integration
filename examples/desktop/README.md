@@ -9,6 +9,7 @@ pagina padre. [PyTerm](https://github.com/74m15/pyscript-python-terminal) · [Wi
 - [Preparazione e avvio](#preparazione-e-avvio)
 - [Uso del desktop](#uso-del-desktop)
 - [Esplora file](#esplora-file)
+- [VFS Speed](#vfs-speed)
 - [Configurazione del VFS](#configurazione-del-vfs)
 - [Google Drive e OneDrive](#google-drive-e-onedrive)
 - [Struttura dell'esempio](#struttura-dellesempio)
@@ -65,8 +66,9 @@ descrive requisiti e limiti delle due modalità.
 
 ## Uso del desktop
 
-Le icone **Terminale**, **Impostazioni** ed **Esplora file** si aprono con
-un clic o un tocco. Restano fisse e seguono l'ordine verticale per colonna.
+Le icone **Terminale**, **Impostazioni**, **Esplora file** e **VFS Speed**
+si aprono con un clic o un tocco. Restano fisse e seguono l'ordine verticale
+per colonna.
 Le finestre possono coprire le icone e, se massimizzate, occupano tutta
 l'area sotto la barra superiore. Il pulsante **PacOS**, con la miniatura
 dell'insieme di Mandelbrot, apre il menu delle applicazioni. La barra
@@ -149,6 +151,31 @@ I trasferimenti passano a blocchi sul collegamento al VFS. La barra di
 avanzamento indica il file corrente e avanza via via che arrivano i blocchi.
 Le cartelle e i file completati prima di un errore restano disponibili.
 
+## VFS Speed
+
+Apri **VFS Speed** dall'icona del tachimetro o dal menu **PacOS**. Scegli
+20, 50, 100, 200, 500 o 1.000 ripetizioni **per ramo** e premi **Start**.
+L'app parte da 20 ripetizioni e misura `/work` e `/documenti` in sequenza.
+Richiede che entrambi i rami siano disponibili in scrittura, con radice
+`/` in **Impostazioni → Servizio VFS → Accesso delle applicazioni**.
+
+Ogni ripetizione crea una cartella di lavoro e, per ciascuna delle cinque
+taglie (4 kB, 40 kB, 400 kB, 4 MB e 40 MB), scrive un file, ne verifica i
+metadati e la presenza nell'elenco, legge tutti i byte e lo cancella. I
+trasferimenti usano i blocchi del VFS. I cruscotti mostrano l'avanzamento
+totale e per ramo e la media, sul tempo di lavoro di ciascun ramo, di
+letture, scritture e operazioni al secondo. Una lettura o scrittura conta
+come un'operazione sul file intero. I blocchi aggiornano la percentuale
+durante il trasferimento. La preparazione dei rami e la pulizia finale
+sono escluse dalle misure.
+
+**Stop** attende l'operazione RPC in corso, interrompe il carico e rimuove
+le sottocartelle `.pacfs-speed-…` della sessione. La pulizia avviene anche
+al completamento, in caso di errore, alla chiusura della finestra e prima
+dell'arresto del servizio VFS dalle impostazioni. Se il browser o il
+worker viene terminato forzatamente, un backend persistente può conservare
+la cartella temporanea.
+
 ## Configurazione del VFS
 
 Apri **Impostazioni → Servizio VFS**. All'avvio sono configurati `/work`
@@ -174,8 +201,8 @@ Le modifiche all'accesso si applicano alle nuove connessioni. Per applicarle
 a una finestra aperta, chiudila e riaprila.
 
 Chiudere una finestra rilascia la sua connessione dati e il suo export.
-Arrestare il servizio chiude i terminali ed Esplora file e interrompe
-l'accesso ai mount. Puoi riavviare il VFS dalle impostazioni o aprendo
+Arrestare il servizio termina VFS Speed, chiude le applicazioni che usano
+il VFS e interrompe l'accesso ai mount. Puoi riavviare il VFS dalle impostazioni o aprendo
 un'applicazione che lo usa.
 Uno smontaggio può fallire con `EBUSY` se un'operazione o un file aperto
 usa il mount. La documentazione del servizio descrive la visibilità delle
@@ -228,6 +255,8 @@ del desktop. [Guida SSO di PyTerm](https://github.com/74m15/pyscript-python-term
 | [taskbar.mjs](taskbar.mjs) | Menu PacOS, orologio, pulsanti delle finestre e ripristino del focus. |
 | [explorer.mjs](explorer.mjs) | Albero, viste, selezione, proprietà e anteprime. |
 | [explorer-transfers.mjs](explorer-transfers.mjs) | Trasferimenti a blocchi e gestione ZIP con zip.js. |
+| [speed-dashboard.mjs](speed-dashboard.mjs) | Controlli e cruscotti di VFS Speed. |
+| [speed-benchmark.mjs](speed-benchmark.mjs) | Carichi di prova, misure e pulizia dei campioni nel VFS. |
 | [terminal-bridge.mjs](terminal-bridge.mjs) | Richiede al desktop una porta dati e una porta SSO quando PyTerm avvia o riavvia Python. |
 | [auth.mjs](auth.mjs) e [auth-worker.mjs](auth-worker.mjs) | Sessione OAuth della pagina e accesso ai token da `pyterm.sso`. |
 | [prepare.py](prepare.py) | Prepara la copia integrata di PyTerm e gli asset di terze parti. |
