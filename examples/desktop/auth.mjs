@@ -76,12 +76,20 @@ export function desktopAuth({terminalURL, pyodideURL}) {
   function handlers() {
     handlerPromise ??= (async () => {
       const {createSSO} = await import(new URL("sso.js", terminalURL));
+      const configUrl = new URL("./sso.json", import.meta.url);
       const {handlers} = createSSO({
-        configUrl: new URL("./sso.json", import.meta.url),
+        configUrl,
         ui: {interact, notice: showNotice, clearNotice},
       });
-      const response = await fetch(new URL("./sso.json", import.meta.url));
-      if (response.ok && !(await response.json()).microsoft?.redirect_uri) {
+      const response = await fetch(configUrl, {cache: "no-cache"});
+      let config;
+      if (response.ok) {
+        try { config = await response.json(); }
+        catch (error) {
+          throw new Error("Il server non restituisce JSON valido per examples/desktop/sso.json.", {cause: error});
+        }
+      }
+      if (response.ok && !config?.microsoft?.redirect_uri) {
         await handlers["sso.configure"]({provider: "microsoft",
           config: {redirect_uri: new URL("auth/redirect.html", terminalURL).href}});
       }
@@ -153,7 +161,7 @@ export function desktopAuth({terminalURL, pyodideURL}) {
       const response = JSON.parse(await peer.exchangeJSON(JSON.stringify({
         jsonrpc: "2.0", id: "token", method: "token.get", params: {provider, scope},
       })));
-      if (response.error) throw new Error(response.error.message);
+      if (response.error) throw Object.assign(new Error(response.error.message), {code: response.error.data?.code});
       return response.result;
     },
   };

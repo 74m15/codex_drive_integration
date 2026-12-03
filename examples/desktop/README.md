@@ -188,9 +188,12 @@ corrente del desktop.
 
 ## Google Drive e OneDrive
 
-Modifica [sso.json](sso.json) con gli ID client OAuth pubblici. I valori vuoti
-lasciano il provider da configurare. Per Google registra l'origine esatta,
-per esempio `http://127.0.0.1:8766`. Per Microsoft configura una piattaforma
+Modifica [sso.json](sso.json) con gli ID client OAuth pubblici. Verifica che il
+deployment includa il file all'indirizzo `examples/desktop/sso.json`.
+Per Google aggiungi l'origine esatta tra le **Origini JavaScript autorizzate**
+del client OAuth per applicazioni web. Per esempio, per
+`https://example.com/pacos/examples/desktop/index.html` registra
+`https://example.com`. Per Microsoft configura una piattaforma
 **Single-page application (SPA)** con questo redirect, oppure imposta
 `microsoft.redirect_uri`:
 
@@ -198,8 +201,12 @@ per esempio `http://127.0.0.1:8766`. Per Microsoft configura una piattaforma
 http://127.0.0.1:8766/dist/desktop/pyterm/auth/redirect.html
 ```
 
-Nelle impostazioni seleziona il provider e indica il percorso VFS e, se
-serve, l'ID della cartella. Per un mount in sola lettura il desktop richiede
+In **Impostazioni → Servizio VFS → Aggiungi un mount**, seleziona il
+provider, indica un **Percorso VFS** come `/google` e, se serve, l'ID
+della cartella. Con **Monta**, al primo accesso compare il dialogo PacOS.
+Premi **Continua** per aprire il popup del provider. Il modulo
+**Accesso delle applicazioni** imposta la radice e i permessi delle nuove
+connessioni al VFS. Per un mount in sola lettura il desktop richiede
 gli scope `drive.readonly` o `Files.Read`. Per la scrittura richiede
 `drive` o `Files.ReadWrite`. Il login inizia durante l'aggiunta del mount.
 Per un mount ripristinato dal browser può iniziare al primo accesso.
@@ -241,5 +248,6 @@ porta di amministrazione resta nella pagina padre. [Estendere il desktop](estens
 | Un URL di sfondo non si carica | Verifica che restituisca un'immagine HTTP(S) raggiungibile dal browser. Se usi il profilo isolato, verifica anche le policy della risorsa. |
 | Il selettore della cartella PC non si apre | Usa un browser che esponga `showDirectoryPicker()` su localhost o HTTPS. |
 | Google o Microsoft risultano non configurati | Controlla il relativo `client_id` in `examples/desktop/sso.json`. |
+| Nessun dialogo di accesso dopo **Monta** | Leggi il messaggio sotto il pulsante. Per Google, il browser deve raggiungere `https://accounts.google.com/gsi/client` per caricare il login. |
 | Il provider rifiuta il popup o il redirect | Controlla origine, URI registrata, autorizzazione ai popup e profilo d'isolamento. |
 | Il terminale vede ancora la radice precedente | Apri una nuova finestra per ottenere un nuovo export. |

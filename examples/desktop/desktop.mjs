@@ -266,14 +266,18 @@ function feedback(node, message = "", error = false) {
   node.dataset.error = String(error);
 }
 
-async function performVFS(action) {
-  const message = settingsWindow?.panel.querySelector("#vfs-feedback");
+async function performVFS(action, message = settingsWindow?.panel.querySelector("#vfs-feedback")) {
   if (busy) return;
   busy = true;
   updateControls();
   if (message) feedback(message);
   try { await action(); }
-  catch (error) { if (message) feedback(message, error.message, true); }
+  catch (error) {
+    if (message) {
+      feedback(message, error.message, true);
+      message.scrollIntoView({block: "nearest"});
+    }
+  }
   finally { busy = false; updateControls(); }
 }
 
@@ -382,10 +386,13 @@ function configureVFS(panel) {
   const root = panel.querySelector("#export-root");
   const readonly = panel.querySelector("#export-readonly");
   const feedbackNode = panel.querySelector("#vfs-feedback");
+  const mountFeedback = panel.querySelector("#vfs-mount-feedback");
   root.value = preferences.exportRoot;
   readonly.checked = preferences.exportReadOnly;
+  path.oninvalid = () => feedback(mountFeedback, "Indica un percorso VFS, per esempio " + path.placeholder + ".", true);
   type.onchange = () => {
     const cloud = type.value === "google" || type.value === "microsoft";
+    path.placeholder = {google: "/google", microsoft: "/onedrive"}[type.value] ?? "/archivio";
     panel.querySelector("#vfs-source-row").hidden = !cloud && !["indexeddb", "private"].includes(type.value);
     panel.querySelector("#vfs-source-label").textContent = cloud ? "ID cartella (opzionale)" : "Nome database (opzionale)";
     source.value = "";
@@ -395,6 +402,7 @@ function configureVFS(panel) {
   panel.querySelector("#vfs-mount-form").onsubmit = event => {
     event.preventDefault();
     void performVFS(async () => {
+      feedback(feedbackNode);
       const config = {type: type.value, path: absolute(path.value), source: source.value.trim(),
         readOnly: panel.querySelector("#vfs-readonly").checked};
       if (preferences.mounts.some(mount => mount.path === config.path)) throw new Error("Percorso già configurato.");
@@ -403,7 +411,18 @@ function configureVFS(panel) {
         directoryHandles.set(config.path, await showDirectoryPicker({mode: config.readOnly ? "read" : "readwrite"}));
       }
       const cloud = ["google", "microsoft"].includes(config.type);
-      if (cloud) await auth.token(config.type, driveScope(config));
+      if (cloud) {
+        const provider = types[config.type];
+        feedback(mountFeedback, "Preparazione dell’accesso a " + provider + "…");
+        try { await auth.token(config.type, driveScope(config)); }
+        catch (error) {
+          const reason = error.code === "not_configured"
+            ? "Configura " + config.type + ".client_id in examples/desktop/sso.json sul server."
+            : error.message;
+          throw new Error("Accesso a " + provider + " · " + reason, {cause: error});
+        }
+        feedback(mountFeedback, "Verifica della cartella su " + provider + "…");
+      }
       try {
         await register(admin, config);
         if (cloud) {
@@ -422,8 +441,8 @@ function configureVFS(panel) {
       persist();
       path.value = "";
       await renderMounts();
-      feedback(feedbackNode, "Mount aggiunto.");
-    });
+      feedback(mountFeedback, "Mount aggiunto.");
+    }, mountFeedback);
   };
   panel.querySelector("#terminal-export-form").onsubmit = event => {
     event.preventDefault();
