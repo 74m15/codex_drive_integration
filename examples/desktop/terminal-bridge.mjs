@@ -4,6 +4,12 @@ const embedded = self !== parent && new URLSearchParams(location.search).has("pa
 let authPeer;
 let requestId;
 
+export function reportDesktopProjection(mode) {
+  if (embedded && requestId) {
+    parent.postMessage({type: "pacfs:terminal-projection", requestId, mode}, location.origin);
+  }
+}
+
 export function disconnectDesktop() {
   if (!embedded || !requestId) return;
   parent.postMessage({type: "pacfs:terminal-disconnect", requestId}, location.origin);

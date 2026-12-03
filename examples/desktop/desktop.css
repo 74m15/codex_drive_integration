@@ -141,6 +141,10 @@ button:disabled { opacity: .5; cursor: default; }
 .vfs-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem; border-bottom: 1px solid var(--line); padding-bottom: .7rem; }
 .vfs-header h2, .vfs-header p { margin: 0; }
 .vfs-header p { color: var(--muted); }
+.vfs-communication { display: grid; gap: .3rem; margin: .65rem 0; font-size: .83rem; }
+.vfs-communication div { display: grid; grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr); gap: .5rem; }
+.vfs-communication dt { color: var(--muted); }
+.vfs-communication dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 #vfs-mounts { list-style: none; padding: 0; margin: .45rem 0; }
 #vfs-mounts li { display: flex; align-items: center; justify-content: space-between; gap: .7rem; padding: .45rem .1rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .mount-form { padding-top: .55rem; border-top: 1px solid var(--line); grid-template-columns: repeat(2,minmax(0,1fr)); gap: .65rem .85rem; }

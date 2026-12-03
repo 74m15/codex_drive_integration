@@ -64,6 +64,13 @@ di isolamento possono influire sulla comunicazione con la finestra OAuth.
 La [guida al servizio VFS](../../docs/servizio-vfs.md#worker-pyodide-con-mount-trasparente)
 descrive requisiti e limiti delle due modalità.
 
+In **Impostazioni → Servizio VFS**, **Canale del servizio** mostra il
+`MessagePort` usato dal desktop per comunicare con il worker VFS.
+**Proiezione `/virtual`** mostra la modalità confermata dai terminali
+connessi. In modalità `SharedArrayBuffer`, le richieste passano ancora
+su `MessagePort` e il worker client attende le risposte in memoria
+condivisa. Il fallback mostra `MessagePort (JSPI)`.
+
 ## Uso del desktop
 
 Le icone **Terminale**, **Impostazioni**, **Esplora file** e **VFS Speed**

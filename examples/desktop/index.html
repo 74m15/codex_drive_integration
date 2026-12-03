@@ -161,6 +161,10 @@
           <div><h2>Servizio VFS</h2><p id="vfs-status">Avvio…</p></div>
           <div class="inline"><button id="vfs-start" type="button">Avvia</button><button id="vfs-stop" type="button">Arresta</button></div>
         </div>
+        <dl class="vfs-communication" aria-live="polite">
+          <div><dt>Canale del servizio</dt><dd id="vfs-channel">—</dd></div>
+          <div><dt>Proiezione <code>/virtual</code></dt><dd id="vfs-projection">—</dd></div>
+        </dl>
         <h3>Mount attivi</h3>
         <ul id="vfs-mounts" aria-label="Mount attivi"></ul>
         <form id="vfs-mount-form" class="mount-form">

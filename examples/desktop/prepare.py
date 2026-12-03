@@ -58,7 +58,13 @@ def adapt_terminal(directory):
     ))
 
     engine = directory / "engine.js"
-    text = 'import {connectDesktop, disconnectDesktop} from "./pacfs-bridge.mjs";\n' + engine.read_text()
+    text = ('import {connectDesktop, disconnectDesktop, reportDesktopProjection} from "./pacfs-bridge.mjs";\n'
+            + engine.read_text())
+    text = replace_once(text, "    w.onmessage = (e) => this._onMessage(e.data);", """    w.onmessage = ({data}) => {
+      if (data.type === 'pacfs:projection-mode') {
+        if (this.worker === w) reportDesktopProjection(data.mode);
+      } else this._onMessage(data);
+    };""")
     original = "    w.postMessage({ type: 'init', interrupt: this.interrupt, stdin: this.stdin, drawn: drawnBuf, cols: this.size[0], rows: this.size[1] });"
     text = replace_once(text, original, """    const init = { type: 'init', interrupt: this.interrupt, stdin: this.stdin,
       drawn: drawnBuf, cols: this.size[0], rows: this.size[1] };
@@ -85,7 +91,8 @@ def adapt_terminal(directory):
     text = replace_once(text, "    const ns = py.toPy({});", """    if (m.pacfs) {
       self.postMessage({type:'status', text:'Connecting /virtual…'});
       await installWheel(py, m.pacfs.wheelURL);
-      await mountProjection(py, m.pacfs.port, '/virtual');
+      const projection = await mountProjection(py, m.pacfs.port, '/virtual');
+      self.postMessage({type:'pacfs:projection-mode', mode: projection.mode});
     }
     const ns = py.toPy({});""")
     worker.write_text(text)

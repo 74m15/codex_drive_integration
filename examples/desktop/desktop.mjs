@@ -121,6 +121,7 @@ function absolute(path) {
 
 const backendName = path => "desktop:" + path;
 const labels = {starting: "Avvio VFS…", ready: "VFS pronto", stopped: "VFS arrestato", error: "VFS non disponibile"};
+const projectionLabels = {emscripten: "SharedArrayBuffer", python: "MessagePort (JSPI)"};
 
 function showState(value, message = "") {
   state = value;
@@ -131,7 +132,21 @@ function showState(value, message = "") {
   indicator.title = message;
   const status = settingsWindow?.panel.querySelector("#vfs-status");
   if (status) status.textContent = message ? labels[value] + " · " + message : labels[value];
+  renderCommunication();
   updateControls();
+}
+
+function renderCommunication() {
+  const panel = settingsWindow?.panel;
+  if (!panel) return;
+  const modes = new Set();
+  for (const {session} of terminals.values()) {
+    if (session?.projectionMode) modes.add(projectionLabels[session.projectionMode]);
+  }
+  panel.querySelector("#vfs-channel").textContent = state === "ready" ? "MessagePort" : "—";
+  panel.querySelector("#vfs-projection").textContent = state === "ready"
+    ? [...modes].join(" · ") || "Nessuna proiezione attiva"
+    : "—";
 }
 
 function updateControls() {
@@ -521,6 +536,7 @@ function terminal() {
       view.generation++;
       void release(view.session);
       view.session = null;
+      renderCommunication();
     },
   });
   source = frame.contentWindow;
@@ -632,10 +648,17 @@ addEventListener("message", async ({source, origin, data}) => {
   const view = terminals.get(source);
   if (!view || origin !== location.origin || typeof data?.requestId !== "string") return;
   const {type, requestId} = data;
+  if (type === "pacfs:terminal-projection" && view.requestId === requestId && view.session &&
+      Object.hasOwn(projectionLabels, data.mode)) {
+    view.session.projectionMode = data.mode;
+    renderCommunication();
+    return;
+  }
   if (type === "pacfs:terminal-disconnect" && view.requestId === requestId) {
     view.generation++;
     const previous = view.session;
     view.session = null;
+    renderCommunication();
     await release(previous);
     return;
   }
@@ -645,6 +668,7 @@ addEventListener("message", async ({source, origin, data}) => {
   const current = () => terminals.get(source) === view && generation === view.generation;
   const previous = view.session;
   view.session = null;
+  renderCommunication();
   await release(previous);
   if (!current()) return;
   let session;
